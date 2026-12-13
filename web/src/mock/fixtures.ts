@@ -1,4 +1,5 @@
 import type {
+  Modality,
   Announcement,
   Comment,
   Entry,
@@ -116,7 +117,7 @@ export function createFixtures(now = new Date()) {
     user: User,
     day: string,
     distance: number,
-    modality: Entry['modality'],
+    modality: Modality,
     zone: Entry['zone'],
     title: string,
   ) {
@@ -130,6 +131,7 @@ export function createFixtures(now = new Date()) {
       modality,
       zone,
       distance_m: distance,
+      activity: null,
       mode_factor: MODE_FACTORS[modality],
       zone_factor: ZONE_FACTORS[zone],
       equiv_m: equivalentMeters(distance, modality, zone),

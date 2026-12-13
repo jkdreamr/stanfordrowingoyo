@@ -31,6 +31,12 @@ export function factorError(value: string) {
     ? ''
     : 'Use a factor from 0.01 to 100.';
 }
+export function breakFactorError(value: string) {
+  const n = Number(value);
+  return value.trim() && Number.isFinite(n) && n >= 0.01 && n <= 1000
+    ? ''
+    : 'Use a factor from 0.01 to 1000.';
+}
 export function targetError(value: string) {
   const n = Number(value);
   return value.trim() && Number.isInteger(n) && n >= 1000 && n <= 1000000
@@ -54,6 +60,8 @@ export function settingsErrors(settings: Settings) {
     ...Object.values(settings.zone_factors).map((v) => factorError(String(v))),
     ...Object.values(settings.mode_factors).map((v) => factorError(String(v))),
     ...Object.values(settings.group_targets).map((v) => targetError(String(v))),
+    ...Object.values(settings.break_factors).map((v) => breakFactorError(String(v))),
+    ...Object.values(settings.break_group_targets).map((v) => targetError(String(v))),
     seasonError(settings.season_start),
   ].filter(Boolean);
 }

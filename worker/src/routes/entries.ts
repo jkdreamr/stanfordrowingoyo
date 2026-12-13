@@ -1,4 +1,10 @@
-import type { Entry } from '../../../shared/types';
+import type { Entry, Modality } from '../../../shared/types';
+import {
+  BREAK_ACTIVITIES,
+  BREAK_ACTIVITY_CONFIG,
+  BREAK_MIN_SECONDS,
+  breakMeters,
+} from '../../../shared/breakTraining';
 import { IDEMPOTENCY_HEADER } from '../../../shared/headers';
 import { addDays, today, weekStart } from '../../../shared/dates';
 import { equivalentMeters, ZONES } from '../../../shared/math';
@@ -30,7 +36,12 @@ function validate(ctx: Context, body: Record<string, unknown>, previous?: Entry)
   const date = v.date(merged.date);
   if (date < '2020-01-01' || date > addDays(today(ctx.now), 1))
     v.invalid('Date must be between 2020-01-01 and tomorrow.');
-  const modality = v.enumeration(merged.modality, ['erg', 'bike', 'run'], 'Modality');
+  const activity =
+    merged.activity === undefined
+      ? null
+      : v.nullable(merged.activity, (value) => v.enumeration(value, BREAK_ACTIVITIES, 'Activity'));
+  if (activity) return validateBreak(ctx, merged, previous, date, activity);
+  const modality = v.enumeration<Modality>(merged.modality, ['erg', 'bike', 'run'], 'Modality');
   const zone = v.enumeration(merged.zone, ZONES, 'Zone');
   const distance = v.int(merged.distance_m, 'Distance', 1, 200000);
   const preset =
@@ -42,6 +53,7 @@ function validate(ctx: Context, body: Record<string, unknown>, previous?: Entry)
   const settings = getSettings(ctx.storage);
   const resnapshot =
     !previous ||
+    previous.activity !== null ||
     previous.distance_m !== distance ||
     previous.modality !== modality ||
     previous.zone !== zone;
@@ -63,6 +75,7 @@ function validate(ctx: Context, body: Record<string, unknown>, previous?: Entry)
     modality,
     zone,
     distance_m: distance,
+    activity: null,
     duration_s: optional('duration_s', 1, 86400),
     avg_split_s: optional('avg_split_s', 60, 600, false),
     stroke_rate: optional('stroke_rate', 10, 60),
@@ -74,6 +87,60 @@ function validate(ctx: Context, body: Record<string, unknown>, previous?: Entry)
     mode_factor: modes[modality],
     zone_factor: zones[zone],
     equiv_m: equivalentMeters(distance, modality, zone, modes, zones),
+    created_at: previous?.created_at ?? ctx.now.toISOString(),
+    updated_at: ctx.now.toISOString(),
+  };
+}
+function validateBreak(
+  ctx: Context,
+  merged: Record<string, unknown>,
+  previous: Entry | undefined,
+  date: string,
+  activity: NonNullable<Entry['activity']>,
+): Entry {
+  const config = BREAK_ACTIVITY_CONFIG[activity];
+  const timed = config.basis === 'minutes';
+  const optional = (key: string, min: number, max: number, integer = true) =>
+    merged[key] === undefined
+      ? null
+      : v.nullable(merged[key], (value) => v.number(value, key, min, max, integer));
+  const distance = timed
+    ? merged.distance_m === undefined || merged.distance_m === null
+      ? 0
+      : v.int(merged.distance_m, 'Distance', 0, 200000)
+    : v.int(merged.distance_m, 'Distance', 1, 200000);
+  const duration = timed
+    ? v.int(merged.duration_s, 'Duration', BREAK_MIN_SECONDS, 86400)
+    : optional('duration_s', 1, 86400);
+  const factors = getSettings(ctx.storage).break_factors;
+  const amount = timed ? duration : distance;
+  // Like OYO, an edit that leaves the scored work alone keeps the factor it was logged with.
+  const factor =
+    previous &&
+    previous.activity === activity &&
+    (timed ? previous.duration_s : previous.distance_m) === amount
+      ? previous.mode_factor
+      : factors[activity];
+  return {
+    id: previous?.id ?? crypto.randomUUID(),
+    user_id: previous?.user_id ?? requireUser(ctx).id,
+    date,
+    week_start: weekStart(date),
+    modality: config.modality,
+    zone: 'E',
+    distance_m: distance,
+    activity,
+    duration_s: duration,
+    avg_split_s: optional('avg_split_s', 60, 600, false),
+    stroke_rate: optional('stroke_rate', 10, 60),
+    avg_hr: optional('avg_hr', 30, 240),
+    title: v.string(merged.title, 'Title', 0, 120, true),
+    notes: v.string(merged.notes, 'Notes', 0, 2000),
+    preset_id: null,
+    visibility: 'team',
+    mode_factor: factor,
+    zone_factor: 1,
+    equiv_m: breakMeters(activity, distance, duration, { ...factors, [activity]: factor }),
     created_at: previous?.created_at ?? ctx.now.toISOString(),
     updated_at: ctx.now.toISOString(),
   };

@@ -30,7 +30,7 @@ import { SeasonChartView } from '../components/ui/SeasonChart';
 function stats(overrides: Partial<SeasonStats> = {}): SeasonStats {
   const totals = {
     total_m: 300,
-    by_modality: { erg: 300, bike: 0, run: 0 },
+    by_modality: { erg: 300, bike: 0, run: 0, row: 0, lift: 0, swim: 0, other: 0 },
     by_zone: {} as SeasonStats['by_zone'],
   };
   const week: WeekSummary = {

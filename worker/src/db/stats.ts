@@ -21,16 +21,20 @@ import {
   raceWeekBounds,
 } from '../../../shared/race';
 import { toPublicUser, type UserRow } from './users';
-export function totals(entries: Pick<Entry, 'equiv_m' | 'modality' | 'zone'>[]): Totals {
+/** by_zone covers OYO workouts only: break training is not zone-scored. */
+export function totals(
+  entries: (Pick<Entry, 'equiv_m' | 'modality' | 'zone'> &
+    Partial<Pick<Entry, 'activity'>> & { zoned?: number })[],
+): Totals {
   const result: Totals = {
     total_m: 0,
-    by_modality: { erg: 0, bike: 0, run: 0 },
+    by_modality: { erg: 0, bike: 0, run: 0, row: 0, lift: 0, swim: 0, other: 0 },
     by_zone: Object.fromEntries(ZONES.map((zone) => [zone, 0])) as Totals['by_zone'],
   };
   for (const entry of entries) {
     result.total_m += entry.equiv_m;
     result.by_modality[entry.modality] += entry.equiv_m;
-    result.by_zone[entry.zone] += entry.equiv_m;
+    if (!entry.activity && entry.zoned !== 0) result.by_zone[entry.zone] += entry.equiv_m;
   }
   return result;
 }
@@ -41,6 +45,7 @@ type EntryAggregate = Pick<
   'user_id' | 'date' | 'week_start' | 'modality' | 'zone' | 'equiv_m'
 > & {
   entry_count: number;
+  zoned: number;
 };
 function aggregateEntries(
   storage: DurableObjectStorage,
@@ -51,7 +56,7 @@ function aggregateEntries(
   const where = userId === undefined ? '' : ' AND user_id = ?';
   return storage.sql
     .exec<EntryAggregate>(
-      `SELECT user_id,date,week_start,modality,zone,SUM(equiv_m) AS equiv_m,COUNT(*) AS entry_count FROM entries WHERE week_start >= ? AND week_start <= ?${where} GROUP BY user_id,week_start,date,modality,zone`,
+      `SELECT user_id,date,week_start,modality,zone,activity IS NULL AS zoned,SUM(equiv_m) AS equiv_m,COUNT(*) AS entry_count FROM entries WHERE week_start >= ? AND week_start <= ?${where} GROUP BY user_id,week_start,date,modality,zone,activity IS NULL`,
       weekStart(start),
       weekStart(end),
       ...(userId === undefined ? [] : [userId]),
@@ -79,7 +84,7 @@ function summaries(
     const total = weekly.get(entry.week_start) ?? totals([]);
     total.total_m += entry.equiv_m;
     total.by_modality[entry.modality] += entry.equiv_m;
-    total.by_zone[entry.zone] += entry.equiv_m;
+    if (entry.zoned) total.by_zone[entry.zone] += entry.equiv_m;
     weekly.set(entry.week_start, total);
   }
   const weeks: WeekSummary[] = [];
@@ -316,7 +321,7 @@ export function leaderboard(
     const targets = loadTargets(storage);
     const aggregates = storage.sql
       .exec<EntryAggregate>(
-        'SELECT user_id,date,week_start,modality,zone,SUM(equiv_m) AS equiv_m,COUNT(*) AS entry_count FROM entries WHERE user_id IN (SELECT value FROM json_each(?)) AND week_start >= ? AND week_start <= ? GROUP BY user_id,week_start,date,modality,zone',
+        'SELECT user_id,date,week_start,modality,zone,activity IS NULL AS zoned,SUM(equiv_m) AS equiv_m,COUNT(*) AS entry_count FROM entries WHERE user_id IN (SELECT value FROM json_each(?)) AND week_start >= ? AND week_start <= ? GROUP BY user_id,week_start,date,modality,zone,activity IS NULL',
         JSON.stringify(stale.map((user) => user.id)),
         weekStart(range.start),
         weekStart(lastDate),

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Activity, Camera, Flame } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { Modality } from '../../../shared/types';
+import type { EntryModality } from '../../../shared/types';
 import { ZONES } from '../../../shared/math';
 import {
   Avatar,
@@ -20,7 +20,8 @@ import { Ticker } from '../components/ui/Ticker';
 import { HeaderActions } from '../components/shell/HeaderActions';
 import { LoadState } from '../components/shell/LoadState';
 import { useConfig, useEntries, useMe, useSeasonStats, useTarget } from '../lib/queries';
-import { formatEntryDate, formatKm, formatMeters, formatNumber } from '../lib/format';
+import { formatEntryDate, formatMeters, formatNumber } from '../lib/format';
+import { entryAmount, entryKind, MODALITIES, MODALITY_LABELS } from '../lib/entryDisplay';
 import { MeStats } from './MeStats';
 import { ErgTests } from '../components/ErgTests';
 
@@ -41,7 +42,7 @@ export default function Me() {
     period === 'year' && config.data ? { year: Number(config.data.today.slice(0, 4)) } : {},
   );
   const season = useSeasonStats();
-  const [modality, setModality] = useState<'all' | Modality>('all');
+  const [modality, setModality] = useState<'all' | EntryModality>('all');
   const [zone, setZone] = useState('all');
   const header = <PageHeader title="Me" trailing={<HeaderActions settings />} />;
   if (me.isError || config.isError)
@@ -67,8 +68,13 @@ export default function Me() {
   const user = me.data;
   const today = config.data.today;
   const allEntries = entries.data?.pages.flatMap((p) => p.items) ?? [];
+  // Break training adds more activities than a segmented control can hold.
+  const extended =
+    config.data.training_mode === 'break' || allEntries.some((e) => e.activity !== null);
   const filtered = allEntries.filter(
-    (e) => (modality === 'all' || e.modality === modality) && (zone === 'all' || e.zone === zone),
+    (e) =>
+      (modality === 'all' || e.modality === modality) &&
+      (zone === 'all' || (!e.activity && e.zone === zone)),
   );
   const panel = stats.isError ? (
     <LoadState
@@ -169,12 +175,27 @@ export default function Me() {
         </section>
         <section aria-label="My Entries" className="space-y-4">
           <h2 className="text-title2">My Entries</h2>
-          <SegmentedControl
-            label="Entry Modality"
-            value={modality}
-            onChange={setModality}
-            options={modes}
-          />
+          {extended ? (
+            <Select
+              label="Activity"
+              value={modality}
+              onChange={(e) => setModality(e.target.value as 'all' | EntryModality)}
+            >
+              <option value="all">All Activities</option>
+              {MODALITIES.map((m) => (
+                <option key={m} value={m}>
+                  {MODALITY_LABELS[m]}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <SegmentedControl
+              label="Entry Modality"
+              value={modality}
+              onChange={setModality}
+              options={modes}
+            />
+          )}
           <Select label="Zone" value={zone} onChange={(e) => setZone(e.target.value)}>
             <option value="all">All Zones</option>
             {ZONES.map((z) => (
@@ -203,10 +224,14 @@ export default function Me() {
                   <div className="min-w-0">
                     <p className="break-words font-medium">{entry.title || 'Training Session'}</p>
                     <p className="mt-1 text-footnote text-muted">
-                      {formatEntryDate(entry.date, today)} · {formatKm(entry.distance_m)}
+                      {formatEntryDate(entry.date, today)} · {entryAmount(entry)}
                     </p>
                     <div className="mt-2 flex items-center gap-2">
-                      <ZoneChip zone={entry.zone} />
+                      {entry.activity ? (
+                        <span className="text-footnote text-muted">{entryKind(entry)}</span>
+                      ) : (
+                        <ZoneChip zone={entry.zone} />
+                      )}
                     </div>
                   </div>
                   <p className="shrink-0 text-right text-subhead tabular-nums">

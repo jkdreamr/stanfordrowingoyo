@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Heart, MessageCircle } from 'lucide-react';
 import type { Config, EntryDetail } from '../../../../shared/types';
 import { Avatar, Button, ZoneChip, useToast } from '../ui';
+import { entryKind, formatMinutes, isTimed } from '../../lib/entryDisplay';
 import { useKudos } from '../../lib/queries';
 import { ModalityIcon } from '../shell/ModalityIcon';
 import {
@@ -75,8 +76,15 @@ export function EntryCard({
     return () => observer.disconnect();
   }, [entry.notes, expanded]);
   const stats = [
-    ['Distance', formatMeters(entry.distance_m)],
-    ...(entry.duration_s !== null ? [['Time', formatDuration(entry.duration_s)]] : []),
+    ...(isTimed(entry) && !entry.distance_m ? [] : [['Distance', formatMeters(entry.distance_m)]]),
+    ...(entry.duration_s !== null
+      ? [
+          [
+            'Time',
+            isTimed(entry) ? formatMinutes(entry.duration_s) : formatDuration(entry.duration_s),
+          ],
+        ]
+      : []),
     ...(entry.avg_split_s !== null ? [['Split /500m', formatSplit(entry.avg_split_s)]] : []),
     ...(entry.stroke_rate !== null ? [['Rate', `${formatNumber(entry.stroke_rate)} spm`]] : []),
     ...(entry.avg_hr !== null ? [['HR', `${formatNumber(entry.avg_hr)} bpm`]] : []),
@@ -139,8 +147,8 @@ export function EntryCard({
       </h2>
       <div className="mt-2 mb-4 flex items-center gap-2 text-subhead">
         <ModalityIcon modality={entry.modality} />
-        <span className="capitalize">{entry.modality}</span>
-        <ZoneChip zone={entry.zone} />
+        <span>{entryKind(entry)}</span>
+        {!entry.activity && <ZoneChip zone={entry.zone} />}
       </div>
       <p className="text-title1 tabular-nums">{formatEMeters(entry.equiv_m)}</p>
       <HighlightBadge entry={entry} />

@@ -173,6 +173,7 @@ const workoutColumns = [
   'date',
   'week_start',
   'modality',
+  'activity',
   'zone',
   'distance_m',
   'duration_s',

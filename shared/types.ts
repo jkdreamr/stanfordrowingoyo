@@ -35,6 +35,23 @@ export interface HigherLowerDay {
 }
 
 export type Modality = 'erg' | 'bike' | 'run';
+/** Workouts also cover the break training modalities; presets, plans and challenges stay OYO-only. */
+export type EntryModality = Modality | 'row' | 'lift' | 'swim' | 'other';
+export type TrainingMode = 'oyo' | 'break';
+export type BreakActivity =
+  | 'erg'
+  | 'erg_pieces'
+  | 'row'
+  | 'row_pieces'
+  | 'lift_plan'
+  | 'lift_own'
+  | 'run'
+  | 'bike_stationary'
+  | 'bike_outdoor'
+  | 'swim'
+  | 'ball_sports'
+  | 'ski_downhill'
+  | 'ski_cross_country';
 export type ErgTestKind = '2k' | '6k';
 export interface ErgTestInput {
   kind: ErgTestKind;
@@ -60,7 +77,7 @@ export interface WeeklyRecap {
   percent: number;
   hit_target: boolean;
   entry_count: number;
-  by_modality: Record<Modality, number>;
+  by_modality: Record<EntryModality, number>;
   streak: number;
   best_effort: Entry | null;
   team: { total_m: number; entry_count: number; rowers: number; rowers_hit_target: number };
@@ -165,7 +182,13 @@ export interface Settings {
   team_code: string;
   zone_factors: Record<Zone, number>;
   mode_factors: Record<Modality, number>;
+  /** OYO weekly targets. Config.group_targets is the set in force for the current training mode. */
   group_targets: Record<GroupKey, number>;
+  /** Which training the team is logging: extra OYO sessions, or all training over a break. */
+  training_mode: TrainingMode;
+  /** E-meters per metre (distance activities) or per minute (minutes activities). */
+  break_factors: Record<BreakActivity, number>;
+  break_group_targets: Record<GroupKey, number>;
   season_start: string;
   /** Berkeley finishes each week at this percent of the team's summed targets. */
   berkeley_pace_percent: number;
@@ -182,9 +205,16 @@ export interface WeeklyTarget {
 }
 export interface EntryInput {
   date: string;
-  modality: Modality;
+  /** Ignored for break training workouts: the server derives it from activity. */
+  modality: EntryModality;
   zone: Zone;
+  /** 1–200000; may be 0 for break training activities scored on minutes. */
   distance_m: number;
+  /**
+   * Set for break training workouts, null/omitted for OYO. Scored with break_factors instead of
+   * mode and zone factors; minutes activities require duration_s (60–86400).
+   */
+  activity?: BreakActivity | null;
   duration_s?: number | null;
   avg_split_s?: number | null;
   stroke_rate?: number | null;
@@ -383,7 +413,7 @@ export interface Page<T> {
 }
 export interface Totals {
   total_m: number;
-  by_modality: Record<Modality, number>;
+  by_modality: Record<EntryModality, number>;
   by_zone: Record<Zone, number>;
 }
 export interface WeekSummary extends Totals {

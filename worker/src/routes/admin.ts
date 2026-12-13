@@ -5,7 +5,7 @@ import { ZONES } from '../../../shared/math';
 import { refreshUser, requireAdmin, requireStaff } from '../auth/guards';
 import { byId, toUser, type UserRow } from '../db/users';
 import { findRoster, rosterById, rosterByName } from '../db/roster';
-import { getSettings, setSetting, setGroupTargets } from '../db/settings';
+import { activeGroupTargets, getSettings, setSetting, setGroupTargets } from '../db/settings';
 import { audit, auditPage } from '../db/audit';
 import { presets, savePreset } from '../db/presets';
 import { exportEntries, recalculate } from '../db/admin';
@@ -385,18 +385,30 @@ export async function patchSettings(ctx: Context) {
       BERKELEY_PACE_MIN_PERCENT,
       BERKELEY_PACE_MAX_PERCENT,
     );
-  for (const key of ['zone_factors', 'mode_factors', 'group_targets'] as const)
+  if (body.training_mode !== undefined)
+    after.training_mode = v.enumeration(body.training_mode, ['oyo', 'break'], 'Training mode');
+  for (const key of [
+    'zone_factors',
+    'mode_factors',
+    'break_factors',
+    'group_targets',
+    'break_group_targets',
+  ] as const)
     if (body[key] !== undefined) {
       const value = v.object(body[key], key);
       const keys = Object.keys(before[key]);
       const result: Record<string, number> = {};
       for (const item of keys)
         result[item] =
-          key === 'group_targets'
+          key === 'group_targets' || key === 'break_group_targets'
             ? v.int(value[item], 'Group target', 1000, 1000000)
-            : v.number(value[item], 'Factor', 0.01, 100);
+            : key === 'break_factors'
+              ? v.number(value[item], 'Factor', 0.01, 1000)
+              : v.number(value[item], 'Factor', 0.01, 100);
       Object.assign(after, { [key]: result });
     }
+  const week = weekStart(today(ctx.now));
+  const modeChanged = after.training_mode !== before.training_mode;
   ctx.storage.transactionSync(() => {
     for (const key of [
       'team_code',
@@ -404,10 +416,21 @@ export async function patchSettings(ctx: Context) {
       'zone_factors',
       'mode_factors',
       'berkeley_pace_percent',
+      'training_mode',
+      'break_factors',
+      'break_group_targets',
     ] as const)
       if (body[key] !== undefined) setSetting(ctx.storage, key, after[key]);
-    if (body.group_targets !== undefined)
-      setGroupTargets(ctx.storage, weekStart(today(ctx.now)), after.group_targets);
+    if (body.group_targets !== undefined || modeChanged)
+      setSetting(ctx.storage, 'oyo_group_targets', after.group_targets);
+    if (
+      modeChanged ||
+      body[after.training_mode === 'break' ? 'break_group_targets' : 'group_targets'] !== undefined
+    )
+      setGroupTargets(ctx.storage, week, activeGroupTargets(after), after.training_mode);
+    // Personal targets were chosen for the other kind of training; everyone restarts on the
+    // new mode's group target.
+    if (modeChanged) ctx.storage.sql.exec('DELETE FROM weekly_targets WHERE week_start >= ?', week);
     const { team_code: _before, ...safeBefore } = before;
     const { team_code: _after, ...safeAfter } = getSettings(ctx.storage);
     void _before;

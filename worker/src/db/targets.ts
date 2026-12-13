@@ -31,9 +31,19 @@ export function loadTargets(storage: DurableObjectStorage, userId?: string) {
     personal.set(row.user_id, history);
   }
   return (user: TargetUser, week: string): CurrentWeeklyTarget => {
+    const index = versions.findIndex((row) => row.week_start <= week);
+    const group = versions[index] ?? versions.at(-1);
+    // Personal targets belong to the training mode they were set in: one chosen before the
+    // latest OYO/break switch no longer applies.
+    let since = '';
+    for (let i = index; i >= 0 && i < versions.length - 1; i++)
+      if ((versions[i + 1].mode ?? 'oyo') !== (versions[i].mode ?? 'oyo')) {
+        since = versions[i].week_start;
+        break;
+      }
     const target = personal.get(user.id)?.find((row) => row.week_start <= week);
-    if (target) return { week_start: week, target_m: target.target_m, source: 'personal' };
-    const group = versions.find((row) => row.week_start <= week) ?? versions.at(-1);
+    if (target && target.week_start >= since)
+      return { week_start: week, target_m: target.target_m, source: 'personal' };
     return {
       week_start: week,
       target_m: group?.targets[user.group_key] ?? GROUP_TARGETS[user.group_key],

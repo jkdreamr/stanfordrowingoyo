@@ -13,8 +13,18 @@ import {
   useMe,
   useUpdateEntry,
 } from '../lib/queries';
+import { BREAK_ACTIVITIES, BREAK_ACTIVITY_CONFIG } from '../../../shared/breakTraining';
+import type { BreakActivity } from '../../../shared/types';
+import { ModalityIcon } from '../components/shell/ModalityIcon';
+import { MODALITY_LABELS } from '../lib/entryDisplay';
 import {
+  BREAK_CATEGORIES,
+  convertDistance,
+  currentDraft,
   distanceMeters,
+  isRowing,
+  isTimedActivity,
+  withActivity,
   logDraft,
   logReceipt,
   logValues,
@@ -88,6 +98,7 @@ export default function Log() {
       preset={config.data.presets.find((p) => p.id === params.get('preset') && p.active)}
       detailsOpen={params.get('details') === '1'}
       prefill={logPrefill(params)}
+      activity={params.get('activity')}
     />
   );
 }
@@ -115,6 +126,7 @@ function LogForm({
   preset,
   detailsOpen,
   prefill,
+  activity: requested,
   restored,
   restoredPhotos,
 }: {
@@ -124,17 +136,31 @@ function LogForm({
   preset?: Preset;
   detailsOpen: boolean;
   prefill: ReturnType<typeof logPrefill>;
+  /** Break activity to start on, from a Home shortcut. */
+  activity?: string | null;
   restored?: StoredLogDraft;
   restoredPhotos?: DraftPhoto[];
 }) {
-  const initial = { ...logDraft(config.today, entry, preset), ...prefill };
+  const base = logDraft(config.today, entry, preset, config.training_mode);
+  // Plan and preset prefills describe OYO sessions; break training starts from its own shortcuts.
+  const initial: LogDraft = base.activity
+    ? {
+        ...base,
+        activity:
+          !entry && BREAK_ACTIVITIES.includes(requested as BreakActivity)
+            ? (requested as BreakActivity)
+            : base.activity,
+      }
+    : { ...base, ...prefill };
   const initialDetails =
     detailsOpen ||
     !!entry?.duration_s ||
     !!entry?.avg_split_s ||
     !!entry?.stroke_rate ||
     !!entry?.avg_hr;
-  const [draft, setDraft] = useState(restored?.draft ?? initial);
+  const [draft, setDraft] = useState(() =>
+    restored ? currentDraft(restored.draft, initial, config.training_mode, !!entry) : initial,
+  );
   const [idempotencyKey] = useState(() => restored?.idempotencyKey ?? crypto.randomUUID());
   const saving = useRef(false);
   const submitted = useRef(restored?.submitted ?? false);
@@ -253,8 +279,14 @@ function LogForm({
     touched[key] || (key === 'split' && (touched.duration || touched.distance))
       ? values.errors[key]
       : undefined;
+  const activity = draft.activity;
+  const timed = isTimedActivity(activity);
+  const rowing = isRowing(draft);
+  const category = activity
+    ? BREAK_CATEGORIES.find((c) => c.activities.includes(activity))!
+    : undefined;
   const pace =
-    draft.modality === 'erg'
+    !activity && draft.modality === 'erg'
       ? targetPace(draft.zone, user.best6k_split_s, user.best2k_split_s)
       : null;
   function choose(p: Preset) {
@@ -367,87 +399,145 @@ function LogForm({
         />
         <fieldset disabled={busy} className="screen-stack log-form">
           <FormErrors message={message} />
-          <SegmentedControl
-            label="Modality"
-            value={draft.modality}
-            onChange={(value) =>
-              setDraft((current) => ({ ...current, modality: value, preset: null }))
-            }
-            options={[
-              { value: 'erg', label: 'Erg' },
-              { value: 'bike', label: 'Bike' },
-              { value: 'run', label: 'Run' },
-            ]}
-          />
-          <section>
-            <h2 className="mb-2 text-subhead">Zone</h2>
-            <fieldset aria-label="Zone" className="zone-grid">
-              {config.zones.map((zone) => (
-                <ZoneOption
-                  key={zone}
-                  zone={zone}
-                  selected={draft.zone === zone}
-                  onClick={() => setDraft((current) => ({ ...current, zone, preset: null }))}
-                />
-              ))}
-            </fieldset>
-            {pace !== null && (
-              <p className="mt-2 text-footnote text-muted tabular-nums">
-                Target {formatSplit(pace)} /500m
-              </p>
-            )}
-            {draft.modality === 'erg' && pace === null && (
-              <p className="mt-2 text-footnote text-muted">
-                <Link className="text-accent underline" to="/me#erg-tests">
-                  Add a test on Me
-                </Link>{' '}
-                for zone paces
-              </p>
-            )}
-          </section>
-          <section>
-            <div className="mb-3 flex items-center justify-between gap-4">
-              <h2 className="text-subhead">Distance</h2>
-              <div className="w-32">
-                <SegmentedControl
-                  label="Distance Unit"
-                  size="sm"
-                  value={draft.unit}
-                  options={[
-                    { value: 'm', label: 'm' },
-                    { value: 'km', label: 'km' },
-                  ]}
-                  onChange={(unit) =>
-                    setDraft((current) => ({
-                      ...current,
-                      unit,
-                      distance: current.distance
-                        ? String(distanceMeters(current) / (unit === 'km' ? 1000 : 1))
-                        : '',
-                    }))
-                  }
-                />
-              </div>
-            </div>
-            <NumberField
-              id="distance"
-              label={draft.unit === 'm' ? 'Meters' : 'Kilometers'}
-              suffix={draft.unit}
-              value={draft.distance}
-              onChange={(e) => field('distance', e.target.value)}
-              onBlur={() => setTouched((current) => ({ ...current, distance: true }))}
-              error={error('distance')}
-              hint={formula ? 'Enter meters rowed' : undefined}
+          {activity && category && (
+            <section>
+              <h2 className="mb-2 text-subhead">Activity</h2>
+              <fieldset aria-label="Activity" className="activity-grid">
+                {BREAK_CATEGORIES.map((c) => (
+                  <label key={c.modality} className="activity-option">
+                    <input
+                      type="radio"
+                      name="activity"
+                      aria-label={MODALITY_LABELS[c.modality]}
+                      checked={c === category}
+                      onChange={() => setDraft((current) => withActivity(current, c.activities[0]))}
+                      className="peer sr-only"
+                    />
+                    <span>
+                      <ModalityIcon modality={c.modality} />
+                      {MODALITY_LABELS[c.modality]}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              {category.activities.length > 1 && (
+                <div className="mt-3">
+                  <SegmentedControl
+                    label={`${MODALITY_LABELS[category.modality]} Type`}
+                    value={activity}
+                    onChange={(value) => setDraft((current) => withActivity(current, value))}
+                    options={category.activities.map((value) => ({
+                      value,
+                      label:
+                        BREAK_ACTIVITY_CONFIG[value].variant ?? BREAK_ACTIVITY_CONFIG[value].label,
+                    }))}
+                  />
+                </div>
+              )}
+            </section>
+          )}
+          {!activity && (
+            <SegmentedControl
+              label="Modality"
+              value={draft.modality}
+              onChange={(value) =>
+                setDraft((current) => ({ ...current, modality: value, preset: null }))
+              }
+              options={[
+                { value: 'erg', label: 'Erg' },
+                { value: 'bike', label: 'Bike' },
+                { value: 'run', label: 'Run' },
+              ]}
             />
-            <div className="mt-4">
-              <ListGroup>
-                <ListRow title="Choose From Workout Menu" onClick={() => setMenu(true)} chevron />
-              </ListGroup>
-            </div>
-          </section>
+          )}
+          {!activity && (
+            <section>
+              <h2 className="mb-2 text-subhead">Zone</h2>
+              <fieldset aria-label="Zone" className="zone-grid">
+                {config.zones.map((zone) => (
+                  <ZoneOption
+                    key={zone}
+                    zone={zone}
+                    selected={draft.zone === zone}
+                    onClick={() => setDraft((current) => ({ ...current, zone, preset: null }))}
+                  />
+                ))}
+              </fieldset>
+              {pace !== null && (
+                <p className="mt-2 text-footnote text-muted tabular-nums">
+                  Target {formatSplit(pace)} /500m
+                </p>
+              )}
+              {draft.modality === 'erg' && pace === null && (
+                <p className="mt-2 text-footnote text-muted">
+                  <Link className="text-accent underline" to="/me#erg-tests">
+                    Add a test on Me
+                  </Link>{' '}
+                  for zone paces
+                </p>
+              )}
+            </section>
+          )}
+          {timed ? (
+            <NumberField
+              id="minutes"
+              label="Minutes"
+              suffix="min"
+              value={draft.minutes}
+              onChange={(e) => field('minutes', e.target.value)}
+              onBlur={() => setTouched((current) => ({ ...current, minutes: true }))}
+              error={error('minutes')}
+            />
+          ) : (
+            <section>
+              <div className="mb-3 flex items-center justify-between gap-4">
+                <h2 className="text-subhead">Distance</h2>
+                <div className={activity === 'run' ? 'w-44' : 'w-32'}>
+                  <SegmentedControl
+                    label="Distance Unit"
+                    size="sm"
+                    value={draft.unit}
+                    options={[
+                      { value: 'm', label: 'm' },
+                      { value: 'km', label: 'km' },
+                      ...(activity === 'run' ? [{ value: 'mi' as const, label: 'mi' }] : []),
+                    ]}
+                    onChange={(unit) =>
+                      setDraft((current) => ({
+                        ...current,
+                        unit,
+                        distance: convertDistance(current, unit),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+              <NumberField
+                id="distance"
+                label={draft.unit === 'm' ? 'Meters' : draft.unit === 'km' ? 'Kilometers' : 'Miles'}
+                suffix={draft.unit}
+                value={draft.distance}
+                onChange={(e) => field('distance', e.target.value)}
+                onBlur={() => setTouched((current) => ({ ...current, distance: true }))}
+                error={error('distance')}
+                hint={formula ? 'Enter meters rowed' : undefined}
+              />
+              {!activity && (
+                <div className="mt-4">
+                  <ListGroup>
+                    <ListRow
+                      title="Choose From Workout Menu"
+                      onClick={() => setMenu(true)}
+                      chevron
+                    />
+                  </ListGroup>
+                </div>
+              )}
+            </section>
+          )}
           <Card>
             <p className="text-caption text-muted">Equivalent Distance</p>
-            {!values.errors.distance ? (
+            {!values.errors.distance && !values.errors.minutes ? (
               <>
                 <p className="mt-2 text-title1 tabular-nums">
                   ={' '}
@@ -466,45 +556,61 @@ function LogForm({
                   open={receipt}
                   onChange={setReceipt}
                 >
-                  <p className="text-footnote text-muted">
-                    For {formatKm(distanceMeters(draft))} of{' '}
-                    {draft.modality === 'erg'
-                      ? 'rowing'
-                      : draft.modality === 'bike'
-                        ? 'cycling'
-                        : 'running'}
-                    , the configured mode factor {formatFactor(config.mode_factors[draft.modality])}{' '}
-                    and Zone {draft.zone} factor {formatFactor(config.zone_factors[draft.zone])}{' '}
-                    convert your actual distance to {formatEMeters(values.equivalent)}
-                  </p>
+                  {activity ? (
+                    <p className="text-footnote text-muted">
+                      Break training counts{' '}
+                      {timed
+                        ? `${formatFactor(config.break_factors[activity])} E-meters for each minute`
+                        : `${formatFactor(config.break_factors[activity])} E-meters for each meter`}{' '}
+                      of {BREAK_ACTIVITY_CONFIG[activity].label.toLowerCase()} toward your weekly
+                      target
+                    </p>
+                  ) : (
+                    <p className="text-footnote text-muted">
+                      For {formatKm(distanceMeters(draft))} of{' '}
+                      {draft.modality === 'erg'
+                        ? 'rowing'
+                        : draft.modality === 'bike'
+                          ? 'cycling'
+                          : 'running'}
+                      , the configured mode factor{' '}
+                      {formatFactor(config.mode_factors[draft.modality])} and Zone {draft.zone}{' '}
+                      factor {formatFactor(config.zone_factors[draft.zone])} convert your actual
+                      distance to {formatEMeters(values.equivalent)}
+                    </p>
+                  )}
                 </Disclosure>
               </>
             ) : (
               <>
                 <p className="mt-2 text-title1 text-muted">—</p>
-                <p className="mt-2 text-footnote text-muted">Enter a distance</p>
+                <p className="mt-2 text-footnote text-muted">
+                  {timed ? 'Enter minutes' : 'Enter a distance'}
+                </p>
               </>
             )}
           </Card>
           <Disclosure title="Add Details" open={details} onChange={setDetails}>
-            <TextField
-              id="duration"
-              label="Time"
-              placeholder="h:mm:ss"
-              inputMode="decimal"
-              hint="Seconds, or use dots: 25.00 = 25:00; 1.02.03 = 1:02:03"
-              value={draft.duration}
-              onChange={(e) => field('duration', e.target.value)}
-              onBlur={() => {
-                field(
-                  'duration',
-                  parseTimeInput(draft.duration, 'duration')?.text ?? draft.duration,
-                );
-                setTouched((current) => ({ ...current, duration: true }));
-              }}
-              error={error('duration')}
-            />
-            {draft.modality === 'erg' && (
+            {!timed && (
+              <TextField
+                id="duration"
+                label="Time"
+                placeholder="h:mm:ss"
+                inputMode="decimal"
+                hint="Seconds, or use dots: 25.00 = 25:00; 1.02.03 = 1:02:03"
+                value={draft.duration}
+                onChange={(e) => field('duration', e.target.value)}
+                onBlur={() => {
+                  field(
+                    'duration',
+                    parseTimeInput(draft.duration, 'duration')?.text ?? draft.duration,
+                  );
+                  setTouched((current) => ({ ...current, duration: true }));
+                }}
+                error={error('duration')}
+              />
+            )}
+            {(activity ? rowing : draft.modality === 'erg') && (
               <TextField
                 id="split"
                 label="Split /500m"
@@ -524,16 +630,18 @@ function LogForm({
                 error={error('split')}
               />
             )}
-            <div className="field-pair">
-              <NumberField
-                id="rate"
-                label="Stroke Rate"
-                suffix="spm"
-                value={draft.rate}
-                onChange={(e) => field('rate', e.target.value)}
-                onBlur={() => setTouched((current) => ({ ...current, rate: true }))}
-                error={error('rate')}
-              />
+            <div className={!activity || rowing ? 'field-pair' : undefined}>
+              {(!activity || rowing) && (
+                <NumberField
+                  id="rate"
+                  label="Stroke Rate"
+                  suffix="spm"
+                  value={draft.rate}
+                  onChange={(e) => field('rate', e.target.value)}
+                  onBlur={() => setTouched((current) => ({ ...current, rate: true }))}
+                  error={error('rate')}
+                />
+              )}
               <NumberField
                 id="hr"
                 label="Average HR"

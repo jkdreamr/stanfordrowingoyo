@@ -1,3 +1,4 @@
+import { BREAK_FACTORS, BREAK_GROUP_TARGETS } from '../../../../shared/breakTraining';
 import { describe, expect, it } from 'vitest';
 import type { Announcement, Preset, Settings } from '../../../../shared/types';
 import { MODE_FACTORS, ZONE_FACTORS } from '../../../../shared/math';
@@ -29,6 +30,9 @@ const settings: Settings = {
   season_start: '09-01',
   group_targets: { normal: 80000, frosh: 60000, u23: 100000 },
   berkeley_pace_percent: 90,
+  training_mode: 'oyo',
+  break_factors: BREAK_FACTORS,
+  break_group_targets: BREAK_GROUP_TARGETS,
 };
 describe('preset logic', () => {
   it('shows one decimal for whole factors without rounding away meaningful fractional digits', () => {

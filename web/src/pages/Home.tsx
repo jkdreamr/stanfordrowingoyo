@@ -8,6 +8,8 @@ import {
   useMe,
 } from '../lib/queries';
 import { formatEntryDate, formatKm, formatNumber, formatWeekday } from '../lib/format';
+import { entryAmount, entryKind, MODALITY_LABELS } from '../lib/entryDisplay';
+import { BREAK_ACTIVITY_CONFIG } from '../../../shared/breakTraining';
 import { daysLeft, finishWeek } from '../lib/week';
 import { useEffect, useState } from 'react';
 import { GamesCard } from '../games/GamesCard';
@@ -123,9 +125,13 @@ export default function Page() {
               {finishWeek(week.total_m, week.target_m, config).map((s) => (
                 <div key={s.modality} className="finish-row">
                   <ModalityIcon modality={s.modality} />
-                  <span className="flex-1 capitalize">{s.modality}</span>
-                  <ZoneChip zone="E" />
-                  <span className="tabular-nums">{formatKm(s.distance)}</span>
+                  <span className="flex-1">{s.label}</span>
+                  {config.training_mode === 'oyo' && <ZoneChip zone="E" />}
+                  <span className="tabular-nums">
+                    {s.minutes
+                      ? `${formatNumber(Math.ceil(s.distance))} min`
+                      : formatKm(s.distance)}
+                  </span>
                 </div>
               ))}
             </div>
@@ -134,16 +140,27 @@ export default function Page() {
         <section>
           <h2 className="mb-3 text-headline">Quick Log</h2>
           <div className="quick-presets">
-            {quick.map((p) => (
-              <Button
-                key={p.id}
-                to={`/log?preset=${encodeURIComponent(p.id)}`}
-                variant="secondary"
-                leading={<ModalityIcon modality={p.modality} />}
-              >
-                {p.name}
-              </Button>
-            ))}
+            {config.training_mode === 'break'
+              ? (['erg', 'row', 'lift_plan', 'run'] as const).map((activity) => (
+                  <Button
+                    key={activity}
+                    to={`/log?activity=${activity}`}
+                    variant="secondary"
+                    leading={<ModalityIcon modality={BREAK_ACTIVITY_CONFIG[activity].modality} />}
+                  >
+                    {MODALITY_LABELS[BREAK_ACTIVITY_CONFIG[activity].modality]}
+                  </Button>
+                ))
+              : quick.map((p) => (
+                  <Button
+                    key={p.id}
+                    to={`/log?preset=${encodeURIComponent(p.id)}`}
+                    variant="secondary"
+                    leading={<ModalityIcon modality={p.modality} />}
+                  >
+                    {p.name}
+                  </Button>
+                ))}
           </div>
         </section>
         <section>
@@ -158,9 +175,9 @@ export default function Page() {
                   leading={<ModalityIcon modality={e.modality} />}
                   subtitle={
                     <span className="flex flex-wrap items-center gap-2">
-                      <ZoneChip zone={e.zone} />
+                      {e.activity ? <span>{entryKind(e)}</span> : <ZoneChip zone={e.zone} />}
                       <span>
-                        {formatWeekday(e.date)} · {formatKm(e.distance_m)}
+                        {formatWeekday(e.date)} · {entryAmount(e)}
                       </span>
                     </span>
                   }

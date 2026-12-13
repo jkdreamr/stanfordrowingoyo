@@ -1615,3 +1615,41 @@ main h1[tabindex='-1']:focus {
     transition: none;
   }
 }
+.activity-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.activity-option {
+  cursor: pointer;
+}
+.activity-option > span {
+  display: flex;
+  min-height: 64px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--divider);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  transition:
+    border-color var(--oyo-motion-fast) var(--oyo-ease-out),
+    color var(--oyo-motion-fast) var(--oyo-ease-out);
+}
+.activity-option > input:checked + span {
+  border-color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent-ink);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.activity-option > input:focus-visible + span {
+  outline: 2px solid var(--oyo-focus);
+  outline-offset: 2px;
+}
+.activity-option > input:disabled + span {
+  opacity: 0.5;
+}

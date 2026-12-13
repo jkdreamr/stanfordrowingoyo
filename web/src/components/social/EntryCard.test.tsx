@@ -70,7 +70,7 @@ it('shows absolute backdated workout dates, neutral links and a detail comment c
     </MemoryRouter>,
   );
   expect(screen.getByText('just now · Thu, Nov 5')).toBeTruthy();
-  const detailChipSpacing = screen.getByText('erg').parentElement?.className;
+  const detailChipSpacing = screen.getByText('Erg').parentElement?.className;
   expect(detailChipSpacing).toContain('mt-2');
   expect(screen.getByRole('link', { name: 'Alex Kim' }).className).toContain('social-text-link');
   expect(screen.getByRole('link', { name: 'Steady Row' }).className).toContain('social-text-link');
@@ -88,7 +88,7 @@ it('shows absolute backdated workout dates, neutral links and a detail comment c
   );
   expect(screen.getByText('just now')).toBeTruthy();
   expect(screen.queryByText(/Thu, Nov 5/)).toBeNull();
-  expect(screen.getByText('erg').parentElement?.className).toBe(detailChipSpacing);
+  expect(screen.getByText('Erg').parentElement?.className).toBe(detailChipSpacing);
 });
 function setup(overrides: Partial<EntryDetail> = {}, full = false) {
   return render(

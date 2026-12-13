@@ -21,7 +21,7 @@ const data: WeeklyRecap = {
   percent: 97,
   hit_target: false,
   entry_count: 6,
-  by_modality: { erg: 40000, bike: 12000, run: 6200 },
+  by_modality: { erg: 40000, bike: 12000, run: 6200, row: 0, lift: 0, swim: 0, other: 0 },
   streak: 0,
   best_effort: null,
   team: { total_m: 200000, entry_count: 20, rowers: 4, rowers_hit_target: 2 },

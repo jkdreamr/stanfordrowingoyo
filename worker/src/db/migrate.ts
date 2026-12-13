@@ -671,6 +671,17 @@ CREATE INDEX IF NOT EXISTS dive_answers_group ON dive_answers(date, prompt_index
         '20',
       );
     });
+  if (version < 21)
+    storage.transactionSync(() => {
+      const columns = sql.exec<{ name: string }>('PRAGMA table_info(entries)').toArray();
+      if (!columns.some((column) => column.name === 'activity'))
+        sql.exec('ALTER TABLE entries ADD COLUMN activity TEXT');
+      sql.exec(
+        'INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',
+        'schema_version',
+        '21',
+      );
+    });
 }
 export function seedRoster(storage: DurableObjectStorage): void {
   for (const row of ROSTER)
