@@ -3,7 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { CalendarDays } from 'lucide-react';
 import { weekStart } from '../../../shared/dates';
 import { equivalentMeters, ZONES } from '../../../shared/math';
-import type { Config, GroupKey, Modality, User } from '../../../shared/types';
+import { breakMeters } from '../../../shared/breakTraining';
+import type { Config, GroupKey, Modality, Preset, User } from '../../../shared/types';
+import { breakActivityFor, isTimedActivity } from '../lib/logForm';
 import { useConfig, useMe, usePlan, useExamplePlan } from '../lib/queries';
 import {
   formatEMeters,
@@ -208,6 +210,34 @@ function Guidance({ config, group }: { config: Config; group: GroupKey }) {
     </div>
   );
 }
+/** What a preset is worth on the form it opens: OYO zones, or the break activity it maps to. */
+function presetSummary(p: Preset, config: Config) {
+  if (p.distance_m === null)
+    return config.training_mode === 'break'
+      ? 'Enter Your Session'
+      : 'Enter Meters ' + formulaFactor(p.modality, p.zone, config);
+  if (config.training_mode !== 'break')
+    return (
+      formatMeters(p.distance_m) +
+      ' · ' +
+      formatEMeters(
+        equivalentMeters(
+          p.distance_m,
+          p.modality,
+          p.zone,
+          config.mode_factors,
+          config.zone_factors,
+        ),
+      )
+    );
+  const activity = breakActivityFor(p.modality);
+  // Timed break activities score on the minutes the rower enters.
+  return isTimedActivity(activity)
+    ? formatMeters(p.distance_m)
+    : formatMeters(p.distance_m) +
+        ' · ' +
+        formatEMeters(breakMeters(activity, p.distance_m, null, config.break_factors));
+}
 function WorkoutMenu({ config }: { config: Config }) {
   const [mode, setMode] = useState<Modality>('erg');
   const presets = config.presets
@@ -238,19 +268,7 @@ function WorkoutMenu({ config }: { config: Config }) {
                         <div className="min-w-0">
                           <h4 className="break-words text-subhead font-semibold">{p.name}</h4>
                           <p className="mt-1 text-footnote tabular-nums text-muted">
-                            {p.distance_m === null
-                              ? 'Enter Meters ' + formulaFactor(mode, zone, config)
-                              : formatMeters(p.distance_m) +
-                                ' · ' +
-                                formatEMeters(
-                                  equivalentMeters(
-                                    p.distance_m,
-                                    mode,
-                                    zone,
-                                    config.mode_factors,
-                                    config.zone_factors,
-                                  ),
-                                )}
+                            {presetSummary(p, config)}
                           </p>
                         </div>
                         <Button
