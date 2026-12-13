@@ -19,6 +19,7 @@ import { ModalityIcon } from '../components/shell/ModalityIcon';
 import { MODALITY_LABELS } from '../lib/entryDisplay';
 import {
   BREAK_CATEGORIES,
+  breakActivityFor,
   convertDistance,
   currentDraft,
   distanceMeters,
@@ -142,15 +143,18 @@ function LogForm({
   restoredPhotos?: DraftPhoto[];
 }) {
   const base = logDraft(config.today, entry, preset, config.training_mode);
-  // Plan and preset prefills describe OYO sessions; break training starts from its own shortcuts.
+  // In break training a Home shortcut names the activity; a plan session maps onto its break
+  // counterpart and keeps its distance.
   const initial: LogDraft = base.activity
-    ? {
-        ...base,
-        activity:
-          !entry && BREAK_ACTIVITIES.includes(requested as BreakActivity)
-            ? (requested as BreakActivity)
-            : base.activity,
-      }
+    ? entry
+      ? base
+      : BREAK_ACTIVITIES.includes(requested as BreakActivity)
+        ? { ...base, activity: requested as BreakActivity }
+        : {
+            ...base,
+            activity: prefill.modality ? breakActivityFor(prefill.modality) : base.activity,
+            distance: prefill.distance ?? base.distance,
+          }
     : { ...base, ...prefill };
   const initialDetails =
     detailsOpen ||

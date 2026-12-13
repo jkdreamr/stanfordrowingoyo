@@ -65,13 +65,21 @@ export function isRowing(draft: Pick<LogDraft, 'activity' | 'modality'>) {
 }
 const oyoModality = (value: EntryModality | undefined): Modality | undefined =>
   value === 'erg' || value === 'bike' || value === 'run' ? value : undefined;
+/** The break activity that stands in for an OYO preset, plan session or draft. */
+export function breakActivityFor(modality: Modality): BreakActivity {
+  return modality === 'bike' ? 'bike_stationary' : modality;
+}
 export function logDraft(
   today: string,
   entry?: EntryDetail,
   preset?: Preset,
   mode: Config['training_mode'] = 'oyo',
 ): LogDraft {
-  const activity = entry ? entry.activity : mode === 'break' ? 'erg' : null;
+  const activity = entry
+    ? entry.activity
+    : mode === 'break'
+      ? breakActivityFor(preset?.modality ?? 'erg')
+      : null;
   const timed = isTimedActivity(activity);
   return {
     modality: oyoModality(entry?.modality) ?? preset?.modality ?? 'erg',
@@ -102,11 +110,22 @@ export function currentDraft(
   mode: Config['training_mode'],
   editing: boolean,
 ): LogDraft {
-  const draft = { ...initial, ...stored };
-  if (!BREAK_ACTIVITIES.includes(draft.activity as BreakActivity)) draft.activity = null;
-  if (!editing && mode === 'break' && !draft.activity) draft.activity = initial.activity ?? 'erg';
-  if (!editing && mode === 'oyo') draft.activity = null;
-  if (draft.unit === 'mi' && draft.activity !== 'run') return { ...draft, unit: 'm', distance: '' };
+  const draft = {
+    ...initial,
+    ...stored,
+    activity: BREAK_ACTIVITIES.includes(stored.activity as BreakActivity) ? stored.activity : null,
+  };
+  if (!editing && mode === 'break' && !draft.activity)
+    // Work already typed keeps its modality; an empty draft follows the shortcut that opened it.
+    draft.activity = stored.distance
+      ? breakActivityFor(draft.modality)
+      : (initial.activity ?? 'erg');
+  if (!editing && mode === 'oyo' && draft.activity) {
+    draft.modality = oyoModality(BREAK_ACTIVITY_CONFIG[draft.activity].modality) ?? draft.modality;
+    draft.activity = null;
+  }
+  if (draft.unit === 'mi' && draft.activity !== 'run')
+    return { ...draft, unit: 'm', distance: draft.distance ? String(distanceMeters(draft)) : '' };
   return draft;
 }
 /** Switch break activity, keeping what was typed where it still applies. */
@@ -134,7 +153,8 @@ export function convertDistance(
   const meters = distanceMeters(draft);
   return String(
     unit === 'mi'
-      ? Math.round((meters / METERS_PER_MILE) * 100) / 100
+      ? // Four decimals is under a fifth of a meter, so converting back gives the same meters.
+        Math.round((meters / METERS_PER_MILE) * 10000) / 10000
       : unit === 'km'
         ? meters / 1000
         : meters,

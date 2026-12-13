@@ -213,7 +213,9 @@ describe('break training log form', () => {
     expect(values.input.distance_m).toBe(8047);
     expect(values.equivalent).toBe(10059);
     expect(convertDistance(run, 'km')).toBe('8.047');
-    expect(convertDistance({ distance: '8047', unit: 'm' }, 'mi')).toBe('5');
+    expect(convertDistance({ distance: '8047', unit: 'm' }, 'mi')).toBe('5.0002');
+    const miles = convertDistance({ distance: '10000', unit: 'm' }, 'mi');
+    expect(convertDistance({ distance: miles, unit: 'mi' }, 'm')).toBe('10000');
     expect(withActivity(run, 'erg')).toMatchObject({ unit: 'm', distance: '8047' });
     expect(logValues({ ...run, distance: '200' }, config).errors.distance).toContain('miles');
   });
@@ -225,10 +227,28 @@ describe('break training log form', () => {
     expect(oyo).toMatchObject({ activity: null, minutes: '', distance: '5000' });
     expect(currentDraft(legacy as never, start(), 'break', false).activity).toBe('erg');
     expect(
+      currentDraft({ ...legacy, modality: 'run' } as never, start(), 'break', false).activity,
+    ).toBe('run');
+    expect(
+      currentDraft(
+        { ...start(), activity: 'run', unit: 'mi', distance: '5' },
+        logDraft(config.today),
+        'oyo',
+        false,
+      ),
+    ).toMatchObject({ activity: null, modality: 'run', unit: 'm', distance: '8047' });
+    expect(
       currentDraft({ ...start(), activity: 'swim' }, logDraft(config.today), 'oyo', false).activity,
     ).toBeNull();
     expect(
       currentDraft({ ...start(), activity: 'swim' }, logDraft(config.today), 'oyo', true).activity,
     ).toBe('swim');
+  });
+  it('opens presets on their break activity', () => {
+    const preset = { id: 'p', name: '10k run', modality: 'run', zone: 'E', distance_m: 10000 };
+    expect(logDraft(config.today, undefined, preset as never, 'break')).toMatchObject({
+      activity: 'run',
+      distance: '10000',
+    });
   });
 });
