@@ -709,7 +709,7 @@ describe('mock stats and visibility', () => {
     expect(stats.target_m).toBe(80000);
     expect(stats.entries).toHaveLength(3);
     expect(stats.by_day.reduce((n, d) => n + d.equiv_m, 0)).toBe(48000);
-    expect(stats.by_modality).toEqual({ erg: 18000, bike: 20000, run: 10000 });
+    expect(stats.by_modality).toMatchObject({ erg: 18000, bike: 20000, run: 10000, lift: 0 });
     expect(setup().state.entries).toEqual(setup().state.entries);
   });
   it('orders leaderboard by percent including completed targets and excludes coxswains', async () => {

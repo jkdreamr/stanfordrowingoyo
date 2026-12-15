@@ -17,9 +17,16 @@ describe('weekly suggestions', () => {
     config.mode_factors.bike = 0.5;
     config.zone_factors.E = 2;
     expect(finishWeek(40000, 80000, config)).toEqual([
-      { modality: 'erg', distance: 20000 },
-      { modality: 'bike', distance: 40000 },
-      { modality: 'run', distance: 16000 },
+      { modality: 'erg', label: 'Erg', distance: 20000 },
+      { modality: 'bike', label: 'Bike', distance: 40000 },
+      { modality: 'run', label: 'Run', distance: 16000 },
+    ]);
+    config.training_mode = 'break';
+    config.break_factors.lift_plan = 100;
+    expect(finishWeek(40000, 80000, config)).toEqual([
+      { modality: 'erg', label: 'Erg', distance: 40000, minutes: false },
+      { modality: 'run', label: 'Run', distance: 32000, minutes: false },
+      { modality: 'lift', label: 'Lift from plan', distance: 400, minutes: true },
     ]);
     expect(finishWeek(90000, 80000, config).every((s) => s.distance === 0)).toBe(true);
     expect(finishWeek(0, 0, config).every((s) => s.distance === 0)).toBe(true);

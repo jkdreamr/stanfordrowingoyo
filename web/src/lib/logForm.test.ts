@@ -1,7 +1,17 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Config } from '../../../shared/types';
 import { createMockApi } from '../mock/handlers';
-import { logDraft, logReceipt, logValues, suggestedTitle } from './logForm';
+import {
+  BREAK_CATEGORIES,
+  convertDistance,
+  currentDraft,
+  logDraft,
+  logReceipt,
+  logValues,
+  suggestedTitle,
+  withActivity,
+  type LogDraft,
+} from './logForm';
 import { formatFactor } from './format';
 import { MODE_FACTORS, ZONE_FACTORS } from '../../../shared/math';
 let config: Config;
@@ -145,5 +155,100 @@ describe('log form math and validation', () => {
     expect(
       logValues(base, config, [{ key: 'photo', id: 'x'.repeat(200) }]).errors.photos,
     ).toBeUndefined();
+  });
+});
+describe('break training log form', () => {
+  const start = () => logDraft(config.today, undefined, undefined, 'break');
+  it('starts on erg and groups every activity under seven choices', () => {
+    expect(start().activity).toBe('erg');
+    expect(logDraft(config.today).activity).toBeNull();
+    expect(BREAK_CATEGORIES.map((c) => c.modality)).toEqual([
+      'erg',
+      'row',
+      'lift',
+      'run',
+      'bike',
+      'swim',
+      'other',
+    ]);
+    expect(BREAK_CATEGORIES.flatMap((c) => c.activities)).toHaveLength(13);
+  });
+  it('scores distance activities on meters and sends the derived modality', () => {
+    const values = logValues({ ...start(), activity: 'row_pieces', distance: '10000' }, config);
+    expect(values.errors).toEqual({});
+    expect(values.equivalent).toBe(11000);
+    expect(values.input).toMatchObject({
+      activity: 'row_pieces',
+      modality: 'row',
+      zone: 'E',
+      distance_m: 10000,
+      preset_id: null,
+    });
+  });
+  it('scores timed activities on minutes and requires them', () => {
+    const lift = { ...start(), activity: 'lift_plan' as const };
+    expect(logValues(lift, config).errors.minutes).toBeTruthy();
+    for (const minutes of ['0', '1.5', '1441', 'abc'])
+      expect(logValues({ ...lift, minutes }, config).errors.minutes, minutes).toBeTruthy();
+    const values = logValues({ ...lift, minutes: '60', split: 'junk', rate: '999' }, config);
+    expect(values.errors).toEqual({});
+    expect(values.equivalent).toBe(7890);
+    expect(values.input).toMatchObject({
+      activity: 'lift_plan',
+      modality: 'lift',
+      distance_m: 0,
+      duration_s: 3600,
+      avg_split_s: null,
+      stroke_rate: null,
+    });
+    expect(logReceipt({ ...lift, minutes: '60' }, config)).toBe(
+      '60 min × Lift from plan 131.5 = 7,890 E-meters',
+    );
+    expect(suggestedTitle({ ...lift, minutes: '60' })).toBe('60 min Lift from plan');
+  });
+  it('logs runs in miles', () => {
+    const run = { ...start(), activity: 'run' as const, unit: 'mi' as const, distance: '5' };
+    const values = logValues(run, config);
+    expect(values.errors).toEqual({});
+    expect(values.input.distance_m).toBe(8047);
+    expect(values.equivalent).toBe(10059);
+    expect(convertDistance(run, 'km')).toBe('8.047');
+    expect(convertDistance({ distance: '8047', unit: 'm' }, 'mi')).toBe('5.0002');
+    const miles = convertDistance({ distance: '10000', unit: 'm' }, 'mi');
+    expect(convertDistance({ distance: miles, unit: 'mi' }, 'm')).toBe('10000');
+    expect(withActivity(run, 'erg')).toMatchObject({ unit: 'm', distance: '8047' });
+    expect(logValues({ ...run, distance: '200' }, config).errors.distance).toContain('miles');
+  });
+  it('moves stored drafts onto the team’s current mode without touching edits', () => {
+    const legacy: Partial<LogDraft> = { ...logDraft(config.today), distance: '5000' };
+    delete legacy.activity;
+    delete legacy.minutes;
+    const oyo = currentDraft(legacy as never, logDraft(config.today), 'oyo', false);
+    expect(oyo).toMatchObject({ activity: null, minutes: '', distance: '5000' });
+    expect(currentDraft(legacy as never, start(), 'break', false).activity).toBe('erg');
+    expect(
+      currentDraft({ ...legacy, modality: 'run' } as never, start(), 'break', false).activity,
+    ).toBe('run');
+    expect(
+      currentDraft(
+        { ...start(), activity: 'run', unit: 'mi', distance: '5' },
+        logDraft(config.today),
+        'oyo',
+        false,
+      ),
+    ).toMatchObject({ activity: null, modality: 'run', unit: 'm', distance: '8047' });
+    expect(
+      currentDraft({ ...start(), activity: 'swim' }, logDraft(config.today), 'oyo', false).activity,
+    ).toBeNull();
+    expect(
+      currentDraft({ ...start(), activity: 'swim' }, logDraft(config.today), 'oyo', true).activity,
+    ).toBe('swim');
+  });
+  it('opens presets on their break activity', () => {
+    const preset = { id: 'p', name: '10k run', modality: 'run', zone: 'E', distance_m: 10000 };
+    expect(logDraft(config.today, undefined, preset as never, 'break')).toMatchObject({
+      activity: 'run',
+      distance: '10000',
+    });
   });
 });

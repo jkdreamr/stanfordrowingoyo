@@ -1,3 +1,4 @@
+import { MODALITY_LABELS, shownModalities } from '../lib/entryDisplay';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CircleCheck, Flame } from 'lucide-react';
 import type { SeasonStats } from '../../../shared/types';
@@ -241,10 +242,10 @@ export function MeStats({ stats, today }: { stats: SeasonStats; today: string })
         <section>
           <h3 className="text-headline">By Modality</h3>
           <div className="mt-4 space-y-4">
-            {(['erg', 'bike', 'run'] as const).map((mode) => (
+            {shownModalities(stats.by_modality).map((mode) => (
               <Breakdown
                 key={mode}
-                label={mode === 'erg' ? 'Erg' : mode === 'bike' ? 'Bike' : 'Run'}
+                label={MODALITY_LABELS[mode]}
                 value={stats.by_modality[mode]}
                 total={stats.total_m}
               />

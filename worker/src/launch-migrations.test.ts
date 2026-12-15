@@ -32,7 +32,7 @@ function reset(storage: DurableObjectStorage) {
 }
 
 function expectLatest(storage: DurableObjectStorage) {
-  expect(getSetting(storage, 'schema_version')).toBe(20);
+  expect(getSetting(storage, 'schema_version')).toBe(21);
   expect(
     storage.sql
       .exec<{ name: string }>('PRAGMA table_info(users)')
@@ -232,7 +232,12 @@ it('upgrades populated v10 tables to 15 without changing existing rows', async (
                 expect(evening_reminder).toBe(1);
                 return row;
               })
-            : rows,
+            : table === 'entries'
+              ? rows.map(({ activity, ...row }) => {
+                  expect(activity).toBeNull();
+                  return row;
+                })
+              : rows,
       ).toEqual(before.get(table));
     }
     expect(sql.exec('SELECT * FROM comment_mention_history').toArray()).toEqual([
@@ -295,7 +300,7 @@ it('upgrades a v16 database through v17, v18 and v19 without losing results', as
         return result;
       },
     } as DurableObjectStorage);
-    expect(versions).toEqual([17, 18, 19, 20]);
+    expect(versions).toEqual([17, 18, 19, 20, 21]);
     expectLatest(storage);
     storage.sql.exec("INSERT INTO game_progress VALUES ('u','wordguess','2026-03-10','{}',?)", now);
     storage.sql.exec("INSERT INTO reminder_sends VALUES ('u','2026-03-10')");

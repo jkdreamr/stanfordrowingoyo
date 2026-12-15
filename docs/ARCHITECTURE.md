@@ -60,6 +60,43 @@ versioned per week: table `weekly_targets(user_id, week_start, target_m)`. The t
 greatest `week_start <= W`; if none, the group default. Setting a target applies to the current week onward
 (never rewrites past weeks).
 
+### Break training (training mode)
+
+Staff choose the team's training mode in Team Settings: `oyo` (default; everything above) or `break`.
+OYO is extra work on top of water and lifts. Break training is all of a rower's training while the team
+is away, so it logs more activities and uses its own factors and weekly targets, taken from the summer
+app (1 summer point = 1,000 E-meters). Constants live in `shared/breakTraining.ts`.
+
+| Activity            | Modality | Scored on | Default factor |
+| ------------------- | -------- | --------- | -------------- |
+| `erg`               | erg      | meters    | 1              |
+| `erg_pieces`        | erg      | meters    | 1.1            |
+| `row`               | row      | meters    | 1              |
+| `row_pieces`        | row      | meters    | 1.1            |
+| `run`               | run      | meters    | 1.25           |
+| `lift_plan`         | lift     | minutes   | 131.5          |
+| `lift_own`          | lift     | minutes   | 92.05          |
+| `bike_stationary`   | bike     | minutes   | 210.4          |
+| `bike_outdoor`      | bike     | minutes   | 170.95         |
+| `swim`              | swim     | minutes   | 249.85         |
+| `ball_sports`       | other    | minutes   | 92.05          |
+| `ski_downhill`      | other    | minutes   | 52.6           |
+| `ski_cross_country` | other    | minutes   | 210.4          |
+
+`equiv_m = round(amount × factor)`, where amount is `distance_m` or `duration_s / 60`. There is no zone
+factor. A break workout is an entry with `activity` set: the server derives `modality` from it, stores
+zone `E`, `zone_factor` 1, `preset_id` NULL and the activity factor in `mode_factor`. Minutes activities
+require `duration_s` 60–86400 and allow `distance_m` 0; distance activities require `distance_m`
+1–200000. Entries with `activity` NULL are OYO and unchanged. Both kinds count toward `total_m`,
+`by_modality`, streaks, leaderboards and the Berkeley race; `by_zone` sums OYO entries only. The API
+accepts either kind in either mode; the mode decides which form the app shows and which targets apply.
+
+Default break weekly targets: u23 140,000, normal 120,000, frosh 100,000 (`break_group_targets`), kept
+separately from the OYO `group_targets`. Switching mode applies the new mode's group targets from the
+current week (target history rows carry the mode) and clears personal targets from the current week on,
+since they were chosen for the other kind of training. Past weeks keep their targets and all entries stay.
+`GET /api/config.group_targets` is the set in force; `GET /api/admin/settings` returns both sets.
+
 ### OYO workouts per fortnight (guidance shown on the Plan screen)
 
 | Session            | Splits         | Frequency | Load      |
@@ -232,9 +269,13 @@ roster(id TEXT PK, name NOT NULL, email NULL, role, group_key NULL, side, class_
        claimed_by_user_id NULL REFERENCES users(id), added_by, created_at)
        -- unique lower(email) where not null; unique claimed_by_user_id where not null
 settings(key PK, value_json)            -- team_code, zone_factors, mode_factors, group_targets, season_start ("09-01"),
+                                        -- optional, defaulted when absent: training_mode ('oyo'), break_factors,
+                                        -- break_group_targets, oyo_group_targets (OYO set while group_targets
+                                        -- mirrors the mode in force),
                                         -- berkeley_pace_percent (optional; absent = 90, no migration)
 weekly_targets(user_id, week_start, target_m, PK(user_id, week_start))
-entries(id PK, user_id, date, week_start, modality ('erg'|'bike'|'run'), zone, distance_m INT, duration_s INT NULL,
+entries(id PK, user_id, date, week_start, modality ('erg'|'bike'|'run'; break adds 'row'|'lift'|'swim'|'other'),
+        activity TEXT NULL (break training activity; NULL = OYO), zone, distance_m INT, duration_s INT NULL,
         avg_split_s REAL NULL, stroke_rate INT NULL, avg_hr INT NULL, title, notes, preset_id NULL,
         mode_factor REAL, zone_factor REAL, equiv_m INT, visibility ('team'; legacy 'private' input ignored),
         created_at, updated_at)          -- index (week_start), (user_id, date)
@@ -276,7 +317,7 @@ announcement reference (no foreign key); API hydration exposes it as optional `a
 `entry_id` null. Other kinds retain workout references. Legacy announcement rows have no reference and
 retain author/time fallback resolution. This is backward compatible and requires no migration (schema v15).
 
-Schema migrations: a `schema_version` setting, currently 20; migrations run in the DO constructor via `blockConcurrencyWhile`.
+Schema migrations: a `schema_version` setting, currently 21 (21 adds nullable `entries.activity`, idempotently); migrations run in the DO constructor via `blockConcurrencyWhile`.
 Version 19 transactionally creates the dated team-plan tables with IF NOT EXISTS and seeds only
 2026-11-09 with the supplied 14 slots (all zones NULL, no total), using INSERT OR IGNORE inside
 the guarded v19 step. It never copies the old example fortnight, modifies legacy tables, or

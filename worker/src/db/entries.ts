@@ -87,6 +87,7 @@ export function saveEntry(
       'modality',
       'zone',
       'distance_m',
+      'activity',
       'duration_s',
       'avg_split_s',
       'stroke_rate',

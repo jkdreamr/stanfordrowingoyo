@@ -26,7 +26,7 @@ const week = (date = saved.week_start, total = 10000, hit = false): WeekSummary 
   target_m: 10000,
   hit_target: hit,
   percent: total / 100,
-  by_modality: { erg: total, bike: 0, run: 0 },
+  by_modality: { erg: total, bike: 0, run: 0, row: 0, lift: 0, swim: 0, other: 0 },
   by_zone: {} as WeekSummary['by_zone'],
 });
 const stats = (overrides: Partial<SeasonStats> = {}): SeasonStats => ({

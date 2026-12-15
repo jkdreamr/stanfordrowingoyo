@@ -1,3 +1,11 @@
+import {
+  BREAK_ACTIVITIES,
+  BREAK_ACTIVITY_CONFIG,
+  BREAK_FACTORS,
+  BREAK_GROUP_TARGETS,
+  BREAK_MIN_SECONDS,
+  breakMeters,
+} from '../../../shared/breakTraining';
 import type {
   AccountDataExport,
   WeeklyRecap,
@@ -46,7 +54,13 @@ import { createFixtures, publicUser } from './fixtures';
 import { mentionIds } from '../lib/social';
 import { generatedImage } from './images';
 import { previewRoster } from '../pages/admin/roster';
-import { factorError, paceError, seasonError, targetError } from '../pages/admin/operations';
+import {
+  breakFactorError,
+  factorError,
+  paceError,
+  seasonError,
+  targetError,
+} from '../pages/admin/operations';
 import {
   BERKELEY_PACE_PERCENT,
   berkeleyTotal,
@@ -340,6 +354,9 @@ export function createMockApi({
     mode_factors: { ...MODE_FACTORS },
     zone_factors: { ...ZONE_FACTORS },
     group_targets: { ...GROUP_TARGETS },
+    training_mode: 'oyo',
+    break_factors: { ...BREAK_FACTORS },
+    break_group_targets: { ...BREAK_GROUP_TARGETS },
     season_start: '09-01',
     berkeley_pace_percent: BERKELEY_PACE_PERCENT,
   };
@@ -500,13 +517,13 @@ export function createMockApi({
   function totals(entries: Entry[]): Totals {
     const result: Totals = {
       total_m: 0,
-      by_modality: { erg: 0, bike: 0, run: 0 },
+      by_modality: { erg: 0, bike: 0, run: 0, row: 0, lift: 0, swim: 0, other: 0 },
       by_zone: Object.fromEntries(ZONES.map((z) => [z, 0])) as Record<Zone, number>,
     };
     for (const e of entries) {
       result.total_m += e.equiv_m;
       result.by_modality[e.modality] += e.equiv_m;
-      result.by_zone[e.zone] += e.equiv_m;
+      if (!e.activity) result.by_zone[e.zone] += e.equiv_m;
     }
     return result;
   }
@@ -644,6 +661,37 @@ export function createMockApi({
       next_cursor: offset + 20 < items.length ? String(offset + 20) : null,
     };
   }
+  /** Mirrors the Worker: break training scores activity factors, OYO scores mode and zone. */
+  function scoreEntry(
+    entry: Pick<Entry, 'activity' | 'modality' | 'zone' | 'distance_m' | 'duration_s'>,
+  ) {
+    if (entry.activity)
+      return {
+        modality: BREAK_ACTIVITY_CONFIG[entry.activity].modality,
+        zone: 'E' as Zone,
+        preset_id: null,
+        mode_factor: settings.break_factors[entry.activity],
+        zone_factor: 1,
+        equiv_m: breakMeters(
+          entry.activity,
+          entry.distance_m,
+          entry.duration_s,
+          settings.break_factors,
+        ),
+      };
+    const modality = entry.modality as Modality;
+    return {
+      mode_factor: settings.mode_factors[modality],
+      zone_factor: settings.zone_factors[entry.zone],
+      equiv_m: equivalentMeters(
+        entry.distance_m,
+        modality,
+        entry.zone,
+        settings.mode_factors,
+        settings.zone_factors,
+      ),
+    };
+  }
   function validateEntry(input: EntryInput) {
     if (
       !dateValid(input.date) ||
@@ -651,10 +699,25 @@ export function createMockApi({
       input.date > addDays(today(now()), 1)
     )
       fail(400, 'Date must be between 2020 and tomorrow');
-    if (!['erg', 'bike', 'run'].includes(input.modality) || !ZONES.includes(input.zone))
+    const activity = input.activity ?? null;
+    if (activity && !BREAK_ACTIVITIES.includes(activity)) fail(400, 'Activity is invalid.');
+    const timed = !!activity && BREAK_ACTIVITY_CONFIG[activity].basis === 'minutes';
+    if (
+      !activity &&
+      (!['erg', 'bike', 'run'].includes(input.modality) || !ZONES.includes(input.zone))
+    )
       fail(400, 'Choose a valid modality and zone');
-    if (!Number.isInteger(input.distance_m) || input.distance_m < 1 || input.distance_m > 200000)
+    if (
+      !Number.isInteger(input.distance_m) ||
+      input.distance_m < (timed ? 0 : 1) ||
+      input.distance_m > 200000
+    )
       fail(400, 'Distance must be 1–200,000 meters');
+    if (
+      timed &&
+      (!Number.isInteger(input.duration_s) || (input.duration_s ?? 0) < BREAK_MIN_SECONDS)
+    )
+      fail(400, 'Duration is invalid.');
     if (typeof input.title !== 'string' || input.title.trim().length > 120)
       fail(400, 'Title must be at most 120 characters');
     if (typeof input.notes !== 'string' || input.notes.length > 2000)
@@ -1869,7 +1932,13 @@ export function createMockApi({
         }
       }
       if (path === '/api/config' && method === 'GET') {
-        const config: Partial<Settings> = { ...settings };
+        const config: Partial<Settings> = {
+          ...settings,
+          group_targets:
+            settings.training_mode === 'break'
+              ? settings.break_group_targets
+              : settings.group_targets,
+        };
         delete config.team_code;
         return json({
           ...config,
@@ -1927,20 +1996,17 @@ export function createMockApi({
             id: id('entry'),
             user_id: user.id,
             week_start: weekStart(input.date),
-            mode_factor: settings.mode_factors[input.modality],
-            zone_factor: settings.zone_factors[input.zone],
-            equiv_m: equivalentMeters(
-              input.distance_m,
-              input.modality,
-              input.zone,
-              settings.mode_factors,
-              settings.zone_factors,
-            ),
+            activity: input.activity ?? null,
             duration_s: input.duration_s ?? null,
             avg_split_s: input.avg_split_s ?? null,
             stroke_rate: input.stroke_rate ?? null,
             avg_hr: input.avg_hr ?? null,
             preset_id: input.preset_id ?? null,
+            ...scoreEntry({
+              ...input,
+              activity: input.activity ?? null,
+              duration_s: input.duration_s ?? null,
+            }),
             created_at: stamp(),
             updated_at: stamp(),
           };
@@ -2051,6 +2117,7 @@ export function createMockApi({
               'modality',
               'zone',
               'distance_m',
+              'activity',
               'duration_s',
               'avg_split_s',
               'stroke_rate',
@@ -2063,15 +2130,7 @@ export function createMockApi({
             Object.assign(entry, {
               visibility: 'team',
               week_start: weekStart(entry.date),
-              mode_factor: settings.mode_factors[entry.modality],
-              zone_factor: settings.zone_factors[entry.zone],
-              equiv_m: equivalentMeters(
-                entry.distance_m,
-                entry.modality,
-                entry.zone,
-                settings.mode_factors,
-                settings.zone_factors,
-              ),
+              ...scoreEntry(entry),
               updated_at: stamp(),
             });
             if (tags) setTags(entry, tags);
@@ -2579,6 +2638,21 @@ export function createMockApi({
               targetError(String(next.group_targets[g]))
             )
               fail(400, 'Group target must be whole meters from 1,000 to 1,000,000.');
+          if (next.training_mode !== 'oyo' && next.training_mode !== 'break')
+            fail(400, 'Training mode is invalid.');
+          for (const a of BREAK_ACTIVITIES)
+            if (
+              typeof next.break_factors?.[a] !== 'number' ||
+              breakFactorError(String(next.break_factors[a]))
+            )
+              fail(400, 'Factor must be from 0.01 to 1000.');
+          for (const g of Object.keys(GROUP_TARGETS) as GroupKey[])
+            if (
+              typeof next.break_group_targets?.[g] !== 'number' ||
+              targetError(String(next.break_group_targets[g]))
+            )
+              fail(400, 'Group target must be whole meters from 1,000 to 1,000,000.');
+          const modeChanged = next.training_mode !== settings.training_mode;
           const { team_code: oldCode, ...before } = settings;
           const { team_code: newCode, ...after } = next;
           audit.unshift({
@@ -2593,13 +2667,21 @@ export function createMockApi({
             created_at: stamp(),
           });
           settings = next;
-          if (body.group_targets !== undefined) {
+          const active =
+            next.training_mode === 'break' ? next.break_group_targets : next.group_targets;
+          if (
+            modeChanged ||
+            body[next.training_mode === 'break' ? 'break_group_targets' : 'group_targets'] !==
+              undefined
+          ) {
             const week = weekStart(today(now()));
             const existing = groupHistory.find((row) => row.week === week);
-            if (existing) existing.targets = { ...next.group_targets };
-            else groupHistory.push({ week, targets: { ...next.group_targets } });
+            if (existing) existing.targets = { ...active };
+            else groupHistory.push({ week, targets: { ...active } });
             groupHistory.sort((a, b) => a.week.localeCompare(b.week));
           }
+          // Personal targets belong to the mode they were set in.
+          if (modeChanged) state.targets = [];
           return json(settings);
         }
       }
@@ -2682,28 +2764,14 @@ export function createMockApi({
       if (path === '/api/admin/recalculate' && method === 'POST') {
         let updated = 0;
         for (const entry of state.entries) {
-          const meters = equivalentMeters(
-            entry.distance_m,
-            entry.modality,
-            entry.zone,
-            settings.mode_factors,
-            settings.zone_factors,
-          );
+          const next = scoreEntry(entry);
           if (
-            entry.mode_factor !== settings.mode_factors[entry.modality] ||
-            entry.zone_factor !== settings.zone_factors[entry.zone] ||
-            entry.equiv_m !== meters
+            entry.mode_factor !== next.mode_factor ||
+            entry.zone_factor !== next.zone_factor ||
+            entry.equiv_m !== next.equiv_m
           )
             updated++;
-          entry.mode_factor = settings.mode_factors[entry.modality];
-          entry.zone_factor = settings.zone_factors[entry.zone];
-          entry.equiv_m = equivalentMeters(
-            entry.distance_m,
-            entry.modality,
-            entry.zone,
-            settings.mode_factors,
-            settings.zone_factors,
-          );
+          Object.assign(entry, next);
         }
         audit.unshift({
           id: id('audit'),

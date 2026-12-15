@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import type { Settings } from '../../../../shared/types';
 import { ZONES } from '../../../../shared/math';
+import { BREAK_ACTIVITIES, BREAK_ACTIVITY_CONFIG } from '../../../../shared/breakTraining';
 import {
   Button,
   ConfirmSheet,
   ListGroup,
   NumberField,
   PageHeader,
+  SegmentedControl,
   Select,
   useToast,
 } from '../../components/ui';
@@ -15,7 +17,7 @@ import { useRecalculate, useSettings, useUpdateSettings } from '../../lib/querie
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { formatNumber } from '../../lib/format';
 import { groups, groupLabels } from './roster';
-import { factorError, paceError, seasonError, targetError } from './operations';
+import { breakFactorError, factorError, paceError, seasonError, targetError } from './operations';
 import { generateJoinCode } from './joinCode';
 
 export default function TeamSettings() {
@@ -37,11 +39,23 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [zones, setZones] = useState(() => strings(settings.zone_factors));
   const [modes, setModes] = useState(() => strings(settings.mode_factors));
   const [targets, setTargets] = useState(() => strings(settings.group_targets));
+  const [mode, setMode] = useState(settings.training_mode);
+  const [breakFactors, setBreakFactors] = useState(() => strings(settings.break_factors));
+  const [breakTargets, setBreakTargets] = useState(() => strings(settings.break_group_targets));
   const [season, setSeason] = useState(settings.season_start);
   const [pace, setPace] = useState(String(settings.berkeley_pace_percent));
-  const snapshot = JSON.stringify({ zones, modes, targets, season, pace });
+  const snapshot = JSON.stringify({
+    zones,
+    modes,
+    targets,
+    season,
+    pace,
+    mode,
+    breakFactors,
+    breakTargets,
+  });
   const [saved, setSaved] = useState(snapshot);
-  const [confirm, setConfirm] = useState<'code' | 'recalculate'>();
+  const [confirm, setConfirm] = useState<'code' | 'recalculate' | 'mode'>();
   const [result, setResult] = useState<number>();
   const update = useUpdateSettings();
   const recalculate = useRecalculate();
@@ -53,14 +67,21 @@ function SettingsForm({ settings }: { settings: Settings }) {
     zone_factors: numeric(zones) as Settings['zone_factors'],
     mode_factors: numeric(modes) as Settings['mode_factors'],
     group_targets: numeric(targets) as Settings['group_targets'],
+    training_mode: mode,
+    break_factors: numeric(breakFactors) as Settings['break_factors'],
+    break_group_targets: numeric(breakTargets) as Settings['break_group_targets'],
     season_start: season,
     berkeley_pace_percent: Number(pace),
   };
+  const switching = mode !== settings.training_mode;
   const dirty = snapshot !== saved;
   const { blocker } = useUnsavedChanges(dirty);
   const invalid =
     [...Object.values(zones), ...Object.values(modes)].some((value) => factorError(value)) ||
-    Object.values(targets).some((value) => targetError(value)) ||
+    [...Object.values(targets), ...Object.values(breakTargets)].some((value) =>
+      targetError(value),
+    ) ||
+    Object.values(breakFactors).some((value) => breakFactorError(value)) ||
     !!seasonError(season) ||
     !!paceError(pace);
   const busy = update.isPending || recalculate.isPending;
@@ -75,6 +96,11 @@ function SettingsForm({ settings }: { settings: Settings }) {
   }
   async function run() {
     try {
+      if (confirm === 'mode') {
+        setConfirm(undefined);
+        await save();
+        return;
+      }
       if (confirm === 'code') {
         await update.mutateAsync({
           body: { team_code: generateJoinCode() },
@@ -120,59 +146,127 @@ function SettingsForm({ settings }: { settings: Settings }) {
         className="space-y-6"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!invalid) void save();
+          if (invalid) return;
+          if (switching) setConfirm('mode');
+          else void save();
         }}
       >
         <fieldset disabled={busy} className="space-y-6">
           <ListGroup
-            header="Zone Factors"
-            footer="0.01–100. Applies to new entries; recalculate to update existing entries."
+            header="Training"
+            footer={
+              mode === 'break'
+                ? 'Break Training: rowers log all their training (erg, row, lift, run and more) toward the break targets below.'
+                : 'OYO: rowers log extra erg, bike and run sessions by zone toward the OYO targets below.'
+            }
           >
-            {ZONES.map((zone) => (
-              <div
-                className="border-b border-divider p-4 last:border-0 [&_.ui-field]:grid [&_.ui-field]:grid-cols-2 [&_.ui-field]:items-center [&_.ui-field>div]:col-start-2"
-                key={zone}
+            <div className="p-4">
+              <SegmentedControl
+                label="Training Mode"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: 'oyo', label: 'OYO' },
+                  { value: 'break', label: 'Break Training' },
+                ]}
+              />
+            </div>
+          </ListGroup>
+          {mode === 'break' ? (
+            <>
+              <ListGroup
+                header="Break Activity Factors"
+                footer="E-meters earned per meter or per minute. 0.01–1000. Applies to new entries; recalculate to update existing entries."
               >
-                <NumberField
-                  label={`Zone ${zone}`}
-                  value={zones[zone]}
-                  error={factorError(zones[zone])}
-                  onChange={(e) => setZones({ ...zones, [zone]: e.target.value })}
-                />
-              </div>
-            ))}
-          </ListGroup>
-          <ListGroup header="Mode Factors">
-            {(['erg', 'bike', 'run'] as const).map((mode) => (
-              <div
-                className="border-b border-divider p-4 last:border-0 [&_.ui-field]:grid [&_.ui-field]:grid-cols-2 [&_.ui-field]:items-center [&_.ui-field>div]:col-start-2"
-                key={mode}
+                {BREAK_ACTIVITIES.map((activity) => (
+                  <div
+                    className="border-b border-divider p-4 last:border-0 [&_.ui-field]:grid [&_.ui-field]:grid-cols-2 [&_.ui-field]:items-center [&_.ui-field>div]:col-start-2"
+                    key={activity}
+                  >
+                    <NumberField
+                      label={BREAK_ACTIVITY_CONFIG[activity].label}
+                      suffix={BREAK_ACTIVITY_CONFIG[activity].basis === 'minutes' ? '/min' : '/m'}
+                      value={breakFactors[activity]}
+                      error={breakFactorError(breakFactors[activity])}
+                      onChange={(e) =>
+                        setBreakFactors({ ...breakFactors, [activity]: e.target.value })
+                      }
+                    />
+                  </div>
+                ))}
+              </ListGroup>
+              <ListGroup
+                header="Break Weekly Targets"
+                footer="1,000–1,000,000 whole E-meters. Applies from this week while Break Training is on."
               >
-                <NumberField
-                  label={{ erg: 'Erg', bike: 'Bike', run: 'Run' }[mode]}
-                  value={modes[mode]}
-                  error={factorError(modes[mode])}
-                  onChange={(e) => setModes({ ...modes, [mode]: e.target.value })}
-                />
-              </div>
-            ))}
-          </ListGroup>
-          <ListGroup
-            header="Group Weekly Targets"
-            footer="1,000–1,000,000 whole E-meters. Applies from this week; personal targets stay."
-          >
-            {groups.map((group) => (
-              <div className="p-4" key={group}>
-                <NumberField
-                  label={groupLabels[group]}
-                  suffix="m"
-                  value={targets[group]}
-                  error={targetError(targets[group])}
-                  onChange={(e) => setTargets({ ...targets, [group]: e.target.value })}
-                />
-              </div>
-            ))}
-          </ListGroup>
+                {groups.map((group) => (
+                  <div className="p-4" key={group}>
+                    <NumberField
+                      label={groupLabels[group]}
+                      suffix="m"
+                      value={breakTargets[group]}
+                      error={targetError(breakTargets[group])}
+                      onChange={(e) =>
+                        setBreakTargets({ ...breakTargets, [group]: e.target.value })
+                      }
+                    />
+                  </div>
+                ))}
+              </ListGroup>
+            </>
+          ) : (
+            <>
+              <ListGroup
+                header="Zone Factors"
+                footer="0.01–100. Applies to new entries; recalculate to update existing entries."
+              >
+                {ZONES.map((zone) => (
+                  <div
+                    className="border-b border-divider p-4 last:border-0 [&_.ui-field]:grid [&_.ui-field]:grid-cols-2 [&_.ui-field]:items-center [&_.ui-field>div]:col-start-2"
+                    key={zone}
+                  >
+                    <NumberField
+                      label={`Zone ${zone}`}
+                      value={zones[zone]}
+                      error={factorError(zones[zone])}
+                      onChange={(e) => setZones({ ...zones, [zone]: e.target.value })}
+                    />
+                  </div>
+                ))}
+              </ListGroup>
+              <ListGroup header="Mode Factors">
+                {(['erg', 'bike', 'run'] as const).map((mode) => (
+                  <div
+                    className="border-b border-divider p-4 last:border-0 [&_.ui-field]:grid [&_.ui-field]:grid-cols-2 [&_.ui-field]:items-center [&_.ui-field>div]:col-start-2"
+                    key={mode}
+                  >
+                    <NumberField
+                      label={{ erg: 'Erg', bike: 'Bike', run: 'Run' }[mode]}
+                      value={modes[mode]}
+                      error={factorError(modes[mode])}
+                      onChange={(e) => setModes({ ...modes, [mode]: e.target.value })}
+                    />
+                  </div>
+                ))}
+              </ListGroup>
+              <ListGroup
+                header="OYO Weekly Targets"
+                footer="1,000–1,000,000 whole E-meters. Applies from this week; personal targets stay."
+              >
+                {groups.map((group) => (
+                  <div className="p-4" key={group}>
+                    <NumberField
+                      label={groupLabels[group]}
+                      suffix="m"
+                      value={targets[group]}
+                      error={targetError(targets[group])}
+                      onChange={(e) => setTargets({ ...targets, [group]: e.target.value })}
+                    />
+                  </div>
+                ))}
+              </ListGroup>
+            </>
+          )}
           <ListGroup header="Berkeley Pace" footer="50–150% of summed rower targets.">
             <div className="p-4">
               <NumberField
@@ -254,13 +348,31 @@ function SettingsForm({ settings }: { settings: Settings }) {
         onClose={() => setConfirm(undefined)}
         onConfirm={() => void run()}
         loading={busy}
-        title={confirm === 'code' ? 'Regenerate Join Code?' : 'Recalculate All Entries?'}
-        body={
-          confirm === 'code'
-            ? 'The old join code will stop working immediately. Share the new code with teammates who have not joined yet.'
-            : 'Apply the saved mode and zone factors to every existing entry. This changes training totals and cannot be undone automatically.'
+        title={
+          confirm === 'mode'
+            ? mode === 'break'
+              ? 'Switch to Break Training?'
+              : 'Switch to OYO?'
+            : confirm === 'code'
+              ? 'Regenerate Join Code?'
+              : 'Recalculate All Entries?'
         }
-        confirmLabel={confirm === 'code' ? 'Regenerate Code' : 'Recalculate Entries'}
+        body={
+          confirm === 'mode'
+            ? `Rowers will log ${mode === 'break' ? 'break training' : 'OYO sessions'} from now on. This week’s targets change to the ${mode === 'break' ? 'break' : 'OYO'} group targets and personal targets reset. Logged sessions stay.`
+            : confirm === 'code'
+              ? 'The old join code will stop working immediately. Share the new code with teammates who have not joined yet.'
+              : 'Apply the saved factors to every existing entry. This changes training totals and cannot be undone automatically.'
+        }
+        confirmLabel={
+          confirm === 'mode'
+            ? mode === 'break'
+              ? 'Switch to Break Training'
+              : 'Switch to OYO'
+            : confirm === 'code'
+              ? 'Regenerate Code'
+              : 'Recalculate Entries'
+        }
         cancelLabel="Cancel"
       />
       <ConfirmSheet

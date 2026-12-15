@@ -1,3 +1,4 @@
+import { MODALITY_LABELS, shownModalities } from '../lib/entryDisplay';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Check, ChevronLeft, ChevronRight, Flame, Share2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
@@ -248,10 +249,10 @@ export default function Recap() {
             <section aria-label="By Modality">
               <h2 className="mb-3 text-headline">By Modality</h2>
               <ListGroup>
-                {(['erg', 'bike', 'run'] as const).map((modality) => (
+                {shownModalities(recap.by_modality).map((modality) => (
                   <ListRow
                     key={modality}
-                    title={{ erg: 'Erg', bike: 'Bike', run: 'Run' }[modality]}
+                    title={MODALITY_LABELS[modality]}
                     leading={<ModalityIcon modality={modality} />}
                     trailing={formatEMeters(recap.by_modality[modality])}
                   />
