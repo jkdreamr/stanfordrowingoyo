@@ -20,6 +20,7 @@ const featureTables = [
   'dive_answers',
   'game_progress',
   'reminder_sends',
+  'break_groups',
 ];
 
 function reset(storage: DurableObjectStorage) {
@@ -32,7 +33,7 @@ function reset(storage: DurableObjectStorage) {
 }
 
 function expectLatest(storage: DurableObjectStorage) {
-  expect(getSetting(storage, 'schema_version')).toBe(21);
+  expect(getSetting(storage, 'schema_version')).toBe(22);
   expect(
     storage.sql
       .exec<{ name: string }>('PRAGMA table_info(users)')
@@ -300,7 +301,7 @@ it('upgrades a v16 database through v17, v18 and v19 without losing results', as
         return result;
       },
     } as DurableObjectStorage);
-    expect(versions).toEqual([17, 18, 19, 20, 21]);
+    expect(versions).toEqual([17, 18, 19, 20, 21, 22]);
     expectLatest(storage);
     storage.sql.exec("INSERT INTO game_progress VALUES ('u','wordguess','2026-03-10','{}',?)", now);
     storage.sql.exec("INSERT INTO reminder_sends VALUES ('u','2026-03-10')");

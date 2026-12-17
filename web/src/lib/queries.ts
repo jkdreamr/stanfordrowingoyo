@@ -33,6 +33,7 @@ export const qk = {
   },
   me: () => ['api', 'me', 'GET /api/me', {}] as const,
   target: () => ['api', 'me', 'GET /api/me/target', {}] as const,
+  breakGroup: () => ['api', 'me', 'GET /api/me/break-group', {}] as const,
   myPlans: () => ['api', 'me', 'GET /api/me/plan'] as const,
   myPlan: (date?: string) =>
     ['api', 'me', 'GET /api/me/plan', { query: date ? { date } : {} }] as const,
@@ -81,6 +82,9 @@ export function useCompleteIntro() {
 }
 export function useTarget() {
   return queryHook('GET /api/me/target')({});
+}
+export function useBreakGroup(enabled = true) {
+  return queryHook('GET /api/me/break-group')({}, enabled);
 }
 export function useConfig() {
   return queryHook('GET /api/config')({});
@@ -304,6 +308,7 @@ export function invalidationKeys(endpoint: Write): QueryKey[] {
     endpoint.startsWith('DELETE /api/me/passkeys')
   )
     return [qk.request('GET /api/me/passkeys', {}), qk.audit()];
+  if (endpoint === 'PUT /api/me/break-group') return [qk.breakGroup()];
   if (endpoint === 'PUT /api/me/target')
     return [qk.target(), qk.root('stats'), qk.root('leaderboard'), qk.root('users')];
   if (endpoint === 'POST /api/reports') return [qk.root('admin'), qk.root('notifications')];
@@ -400,6 +405,7 @@ export const usePasskeyRegistrationOptions = mutationHook('POST /api/me/passkeys
 export const useAddPasskey = mutationHook('POST /api/me/passkeys');
 export const useRemovePasskey = mutationHook('DELETE /api/me/passkeys/:id');
 export const useSetTarget = mutationHook('PUT /api/me/target');
+export const useSetBreakGroup = mutationHook('PUT /api/me/break-group');
 export const useCreateEntry = mutationHook('POST /api/entries');
 export const useUpdateEntry = mutationHook('PATCH /api/entries/:id');
 export const useDeleteEntry = mutationHook('DELETE /api/entries/:id');

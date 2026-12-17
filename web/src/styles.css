@@ -1653,3 +1653,58 @@ main h1[tabindex='-1']:focus {
 .activity-option > input:disabled + span {
   opacity: 0.5;
 }
+/* Winter break plan: today's session on Home and the Break Plan tab. */
+.break-zones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+.break-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+}
+.break-zone-total {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 15px;
+}
+.break-sessions {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px 16px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.break-slot {
+  color: var(--text);
+  font-weight: 600;
+}
+.break-notes {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+  list-style: disc;
+  font-size: 15px;
+  line-height: 20px;
+}
+.break-day + .break-day {
+  border-top: 1px solid var(--divider);
+}
+.break-day {
+  padding-block: 16px;
+}
+.break-day:first-child {
+  padding-top: 4px;
+}
+.break-day:last-child {
+  padding-bottom: 4px;
+}
+.break-day-off .break-sessions {
+  margin-bottom: 0;
+}

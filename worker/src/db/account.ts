@@ -286,6 +286,7 @@ export function removeAccount(storage: DurableObjectStorage, user: UserRow): Rem
     'DELETE FROM challenges WHERE created_by = ?',
     'DELETE FROM my_plan_sessions WHERE user_id = ?',
     'DELETE FROM my_plans WHERE user_id = ?',
+    'DELETE FROM break_groups WHERE user_id = ?',
     'DELETE FROM weekly_targets WHERE user_id = ?',
     'DELETE FROM sessions WHERE user_id = ?',
     'DELETE FROM reauth_grants WHERE user_id = ?',

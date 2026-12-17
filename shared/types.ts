@@ -128,6 +128,14 @@ export interface TeamChallenge extends TeamChallengeInput {
 export type Zone = 'R' | 'R/E' | 'E' | 'E/D' | 'D' | 'D/C' | 'C' | 'C/B' | 'B' | 'A';
 export type Role = 'rower' | 'coxswain' | 'coach' | 'admin';
 export type GroupKey = 'frosh' | 'normal' | 'u23';
+/** Winter break training group; separate from GroupKey. Schedules live in shared/breakPlan.ts. */
+export type BreakGroup = 'power' | 'balanced' | 'aerobic';
+export interface BreakGroupChoice {
+  /** null when the rower has not picked one and their roster name is not on the coaches' lists. */
+  group: BreakGroup | null;
+  /** chosen: the rower picked it; roster: taken from the coaches' lists by roster name. */
+  source: 'chosen' | 'roster' | null;
+}
 export type Side = 'port' | 'starboard' | 'both' | 'cox';
 /** Legacy input compatibility; entries are always stored and returned as team-visible. */
 export type Visibility = 'team' | 'private';
@@ -867,6 +875,8 @@ export interface Api {
   'DELETE /api/me/passkeys/:id': Endpoint<void, void>;
   'GET /api/me/target': Endpoint<void, CurrentWeeklyTarget>;
   'PUT /api/me/target': Endpoint<{ target_m: number }, WeeklyTarget>;
+  'GET /api/me/break-group': Endpoint<void, BreakGroupChoice>;
+  'PUT /api/me/break-group': Endpoint<{ group: BreakGroup }, BreakGroupChoice>;
   'GET /api/config': Endpoint<void, Config>;
   'GET /api/entries': Endpoint<
     void,

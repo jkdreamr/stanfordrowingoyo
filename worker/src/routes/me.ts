@@ -7,6 +7,8 @@ import { sha256 } from '../auth/crypto';
 import { attempt, clearAttempts } from '../db/rateLimit';
 import { effectiveTarget, setTarget } from '../db/targets';
 import { rosterByName } from '../db/roster';
+import { getBreakGroup, setBreakGroup } from '../db/breakGroups';
+import { BREAK_GROUPS } from '../../../shared/breakPlan';
 import { deleteUnreferencedImages } from '../db/images';
 import { HttpError, json, noContent, readJson } from '../http';
 import * as v from '../validate';
@@ -198,4 +200,13 @@ export async function putTarget(ctx: Context) {
       v.int(body.target_m, 'Target', 1000, 1000000),
     ),
   );
+}
+export function breakGroup(ctx: Context) {
+  return json(getBreakGroup(ctx.storage, requireUser(ctx)));
+}
+export async function putBreakGroup(ctx: Context) {
+  const body = await readJson(ctx.request);
+  const user = refreshUser(ctx);
+  const group = v.enumeration(body.group, BREAK_GROUPS, 'Break group');
+  return json(ctx.storage.transactionSync(() => setBreakGroup(ctx.storage, user, group, ctx.now)));
 }

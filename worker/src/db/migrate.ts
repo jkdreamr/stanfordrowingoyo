@@ -682,6 +682,18 @@ CREATE INDEX IF NOT EXISTS dive_answers_group ON dive_answers(date, prompt_index
         '21',
       );
     });
+  if (version < 22)
+    storage.transactionSync(() => {
+      sql.exec(`CREATE TABLE IF NOT EXISTS break_groups (
+        user_id TEXT PRIMARY KEY NOT NULL,
+        group_key TEXT NOT NULL CHECK(group_key IN ('power','balanced','aerobic')),
+        updated_at TEXT NOT NULL);`);
+      sql.exec(
+        'INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',
+        'schema_version',
+        '22',
+      );
+    });
 }
 export function seedRoster(storage: DurableObjectStorage): void {
   for (const row of ROSTER)

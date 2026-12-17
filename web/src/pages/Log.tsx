@@ -12,9 +12,13 @@ import {
   useEntry,
   useMe,
   useUpdateEntry,
+  useBreakGroup,
 } from '../lib/queries';
 import { BREAK_ACTIVITIES, BREAK_ACTIVITY_CONFIG } from '../../../shared/breakTraining';
-import type { BreakActivity } from '../../../shared/types';
+import type { BreakActivity, BreakGroup } from '../../../shared/types';
+import { BREAK_PLAN, breakPlanDay } from '../../../shared/breakPlan';
+import { plannedDraft } from '../lib/breakPlan';
+import { BreakZones } from '../components/plan/BreakPlanParts';
 import { ModalityIcon } from '../components/shell/ModalityIcon';
 import { MODALITY_LABELS } from '../lib/entryDisplay';
 import {
@@ -32,7 +36,14 @@ import {
   suggestedTitle,
   type LogDraft,
 } from '../lib/logForm';
-import { formatEMeters, formatFactor, formatKm, formatSplit, parseTimeInput } from '../lib/format';
+import {
+  formatEMeters,
+  formatFactor,
+  formatKm,
+  formatShortDate,
+  formatSplit,
+  parseTimeInput,
+} from '../lib/format';
 import { usePhotos, type DraftPhoto } from '../lib/usePhotos';
 import { useUnsavedChanges } from '../lib/useUnsavedChanges';
 import { authError } from '../lib/auth';
@@ -79,7 +90,14 @@ export default function Log() {
   const config = useConfig();
   const me = useMe();
   const entry = useEntry(edit);
-  if (!config.data || !me.data || (edit && !entry.data))
+  const breakDay = !edit ? params.get('breakday') : null;
+  const breakGroup = useBreakGroup(!!breakDay);
+  if (
+    !config.data ||
+    !me.data ||
+    (edit && !entry.data) ||
+    (breakDay && !breakGroup.data && !breakGroup.isError)
+  )
     return (
       <LoadState
         error={config.isError || me.isError || (!!edit && entry.isError)}
@@ -100,6 +118,11 @@ export default function Log() {
       detailsOpen={params.get('details') === '1'}
       prefill={logPrefill(params)}
       activity={params.get('activity')}
+      plan={
+        breakDay && breakGroup.data?.group && config.data.training_mode === 'break'
+          ? { group: breakGroup.data.group, date: breakDay }
+          : undefined
+      }
     />
   );
 }
@@ -107,14 +130,15 @@ function DraftLogForm(props: Parameters<typeof LogForm>[0]) {
   const [loaded, setLoaded] = useState<{ value: StoredLogDraft | null; photos: DraftPhoto[] }>();
   useEffect(() => {
     let active = true;
-    if (!props.entry)
+    if (props.plan && !props.entry) setLoaded({ value: null, photos: [] });
+    else if (!props.entry)
       void loadLogDraft(props.user.id).then((value) => {
         if (active) setLoaded({ value, photos: value ? restorePhotos(value.photos) : [] });
       });
     return () => {
       active = false;
     };
-  }, [props.entry, props.user.id]);
+  }, [props.entry, props.plan, props.user.id]);
   if (!props.entry && !loaded) return <LoadState error={false} retry={() => {}} />;
   return (
     <LogForm {...props} restored={loaded?.value ?? undefined} restoredPhotos={loaded?.photos} />
@@ -128,6 +152,7 @@ function LogForm({
   detailsOpen,
   prefill,
   activity: requested,
+  plan,
   restored,
   restoredPhotos,
 }: {
@@ -139,23 +164,29 @@ function LogForm({
   prefill: ReturnType<typeof logPrefill>;
   /** Break activity to start on, from a Home shortcut. */
   activity?: string | null;
+  /** A day from the rower's break plan, from Home's "I Did It" or the Break Plan tab. */
+  plan?: { group: BreakGroup; date: string };
   restored?: StoredLogDraft;
   restoredPhotos?: DraftPhoto[];
 }) {
   const base = logDraft(config.today, entry, preset, config.training_mode);
   // In break training a Home shortcut names the activity; a plan session maps onto its break
   // counterpart and keeps its distance.
-  const initial: LogDraft = base.activity
-    ? entry
-      ? base
-      : BREAK_ACTIVITIES.includes(requested as BreakActivity)
-        ? { ...base, activity: requested as BreakActivity }
-        : {
-            ...base,
-            activity: prefill.modality ? breakActivityFor(prefill.modality) : base.activity,
-            distance: prefill.distance ?? base.distance,
-          }
-    : { ...base, ...prefill };
+  const planned = plan && !entry && plannedDraft(base, plan.group, plan.date, config.today);
+  const planDay = planned ? breakPlanDay(plan.group, plan.date) : undefined;
+  const initial: LogDraft = planned
+    ? planned
+    : base.activity
+      ? entry
+        ? base
+        : BREAK_ACTIVITIES.includes(requested as BreakActivity)
+          ? { ...base, activity: requested as BreakActivity }
+          : {
+              ...base,
+              activity: prefill.modality ? breakActivityFor(prefill.modality) : base.activity,
+              distance: prefill.distance ?? base.distance,
+            }
+      : { ...base, ...prefill };
   const initialDetails =
     detailsOpen ||
     !!entry?.duration_s ||
@@ -403,6 +434,18 @@ function LogForm({
         />
         <fieldset disabled={busy} className="screen-stack log-form">
           <FormErrors message={message} />
+          {plan && planDay && (
+            <Card>
+              <p className="text-footnote text-muted">
+                {BREAK_PLAN[plan.group].label} plan · {formatShortDate(planDay.date)}
+              </p>
+              <p className="mt-1 text-headline">{planDay.headline}</p>
+              <BreakZones day={planDay} />
+              <p className="mt-3 text-footnote text-muted">
+                The planned meters are filled in. Change them if you did more or less, then Save.
+              </p>
+            </Card>
+          )}
           {activity && category && (
             <section>
               <h2 className="mb-2 text-subhead">Activity</h2>
