@@ -55,7 +55,7 @@ import { createFixtures, publicUser } from './fixtures';
 import { BREAK_GROUPS, rosterBreakGroup } from '../../../shared/breakPlan';
 import { mentionIds } from '../lib/social';
 import { generatedImage } from './images';
-import { previewRoster } from '../pages/admin/roster';
+import { previewRoster } from '../pages/admin/rosterData';
 import {
   breakFactorError,
   factorError,

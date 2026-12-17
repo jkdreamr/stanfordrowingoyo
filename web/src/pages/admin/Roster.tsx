@@ -45,7 +45,7 @@ import {
   roleLabels,
   rosterErrors,
   type Person,
-} from './roster';
+} from './rosterData';
 
 export default function Roster() {
   const roster = useRoster(),

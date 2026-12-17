@@ -16,7 +16,7 @@ import { LoadState } from '../../components/shell/LoadState';
 import { useRecalculate, useSettings, useUpdateSettings } from '../../lib/queries';
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { formatNumber } from '../../lib/format';
-import { groups, groupLabels } from './roster';
+import { groups, groupLabels } from './rosterData';
 import { breakFactorError, factorError, paceError, seasonError, targetError } from './operations';
 import { generateJoinCode } from './joinCode';
 
