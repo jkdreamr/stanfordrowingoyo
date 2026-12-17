@@ -88,8 +88,9 @@ function Today({
         <Link
           to="/plan?tab=break"
           className="inline-flex min-h-11 items-center text-subhead text-muted"
+          aria-label={`${label} Group, change group`}
         >
-          {label} Group
+          {label} Group ·&nbsp;<span className="text-accent-ink">Change</span>
         </Link>
       </div>
       {day &&

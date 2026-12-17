@@ -43,8 +43,9 @@ test('a rower picks a break group and logs the day’s workout in two taps', asy
   await expect(card.getByText('E - 18k C2 Erg', { exact: true })).toBeVisible();
   await expect(card.getByText('18,000 m', { exact: true })).toBeVisible();
   await expect(card.getByText(/3 x 6k - 18-20spm/)).toBeVisible();
-  const missed = card.getByRole('region', { name: 'Not Logged Yet' });
-  await expect(missed.getByRole('link')).toHaveCount(2);
+  // Break training starts today; the Mon/Tue team practices are not missed workouts.
+  await expect(card.getByRole('region', { name: 'Not Logged Yet' })).toHaveCount(0);
+  await expect(card.getByRole('link', { name: 'Power Group, change group' })).toBeVisible();
 
   await card.getByRole('link', { name: 'I Did It' }).click();
   await expect(page.getByText('Power plan · Thu, Dec 17', { exact: true })).toBeVisible();
@@ -64,14 +65,12 @@ test('a rower picks a break group and logs the day’s workout in two taps', asy
   await expect(card.getByRole('link', { name: /Logged/ })).toBeVisible();
   await expect(card.getByRole('link', { name: 'I Did It' })).toHaveCount(0);
 
-  // Catch up Tuesday's eights: logged as a row on that date.
-  await missed.getByRole('link', { name: /18k Eights at BH/ }).click();
-  await expect(page.getByText('Power plan · Tue, Dec 15', { exact: true })).toBeVisible();
-  const tuesday = await save(page);
-  expect(tuesday.sent).toMatchObject({ activity: 'row', distance_m: 18000, date: '2026-12-15' });
-  await expect(missed.getByRole('link')).toHaveCount(1);
-
+  // The group link on Home opens the Break Plan tab, which leads Plan in break mode,
+  // shows what is logged and changes the group.
+  await card.getByRole('link', { name: 'Power Group, change group' }).click();
+  await expect(page).toHaveURL(/\/plan\?tab=break$/);
   // The Break Plan tab leads Plan in break mode, shows what is logged and changes the group.
+  await expect(page.getByRole('tab', { name: 'Break Plan', selected: true })).toBeVisible();
   await page.goto('/plan');
   await expect(page.getByRole('tab', { name: 'Break Plan', selected: true })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Power', checked: true })).toBeVisible();
@@ -105,7 +104,8 @@ test('workouts logged by hand keep days off the catch-up list and warn before a 
   makeRower,
 }) => {
   const { page, context } = await makeRower();
-  await context.setExtraHTTPHeaders({ 'X-OYO-Test-Now': '2026-12-17T18:00:00Z' });
+  // Saturday Dec 19 2026, 10am in Stanford.
+  await context.setExtraHTTPHeaders({ 'X-OYO-Test-Now': '2026-12-19T18:00:00Z' });
   await breakMode(page);
   await expect(
     await context.request.put('/api/me/break-group', {
@@ -115,7 +115,8 @@ test('workouts logged by hand keep days off the catch-up list and warn before a 
   ).toBeOK();
   for (const [date, activity, distance_m] of [
     ['2026-12-14', 'row', 16000],
-    ['2026-12-17', 'erg', 12000],
+    ['2026-12-17', 'row', 15000],
+    ['2026-12-19', 'erg', 12000],
   ] as const)
     await expect(
       await context.request.post('/api/entries', {
@@ -125,10 +126,15 @@ test('workouts logged by hand keep days off the catch-up list and warn before a 
     ).toBeOK();
   await page.goto('/');
   const card = page.locator('.break-today');
-  await expect(card.getByText('E - 15k C2 or Row', { exact: true })).toBeVisible();
+  await expect(card.getByText('5 x 2000m C2 Erg + 10k E', { exact: true })).toBeVisible();
   await expect(card.getByText(/already logged 12,000 m of rowing today/)).toBeVisible();
   await expect(card.getByRole('link', { name: 'I Did It' })).toBeVisible();
+  // Thursday was rowed by hand and Mon/Tue were team practice, so only Friday is missing.
   const missed = card.getByRole('region', { name: 'Not Logged Yet' });
   await expect(missed.getByRole('link')).toHaveCount(1);
-  await expect(missed.getByRole('link', { name: /18k Eights at BH/ })).toBeVisible();
+  await missed.getByRole('link', { name: /E\/D - 18k C2 Erg/ }).click();
+  await expect(page.getByText('Balanced plan · Fri, Dec 18', { exact: true })).toBeVisible();
+  const friday = await save(page);
+  expect(friday.sent).toMatchObject({ activity: 'erg', distance_m: 18000, date: '2026-12-18' });
+  await expect(card.getByRole('region', { name: 'Not Logged Yet' })).toHaveCount(0);
 });

@@ -33,7 +33,7 @@ export interface BreakPlanWeek {
 }
 export interface BreakGroupConfig {
   label: string;
-  /** First date the group's block applies (Aerobic's table starts Dec 17). */
+  /** First day of break training; earlier days on the sheet were team practice, never "missed". */
   starts: string;
   weeks: BreakPlanWeek[];
 }
@@ -41,6 +41,8 @@ export interface BreakGroupConfig {
 export const BREAK_GROUPS: BreakGroup[] = ['power', 'balanced', 'aerobic'];
 export const BREAK_PLAN_START = '2026-12-14';
 export const BREAK_PLAN_END = '2027-01-03';
+/** Break training starts Thursday Dec 17; Mon/Tue Dec 14–15 on the sheets are team practice. */
+export const BREAK_TRAINING_START = '2026-12-17';
 
 type Zones = Partial<Record<BreakPlanZone, number>>;
 /** Sheets give thousands of meters; store whole meters. */
@@ -441,9 +443,9 @@ const aerobic: BreakPlanWeek[] = [
 ];
 
 export const BREAK_PLAN: Record<BreakGroup, BreakGroupConfig> = {
-  power: { label: 'Power', starts: BREAK_PLAN_START, weeks: power },
-  balanced: { label: 'Balanced', starts: BREAK_PLAN_START, weeks: balanced },
-  aerobic: { label: 'Aerobic', starts: BREAK_PLAN_START, weeks: aerobic },
+  power: { label: 'Power', starts: BREAK_TRAINING_START, weeks: power },
+  balanced: { label: 'Balanced', starts: BREAK_TRAINING_START, weeks: balanced },
+  aerobic: { label: 'Aerobic', starts: BREAK_TRAINING_START, weeks: aerobic },
 };
 
 /** Coaches' group lists, by roster name (case-insensitive). Used until a rower picks a group. */

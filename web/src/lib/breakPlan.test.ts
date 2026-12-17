@@ -63,18 +63,18 @@ describe('break plan logging', () => {
     expect(loggedEntry([{ ...entry, title: 'Erg' }], 'power', day)).toBeUndefined();
   });
   it('lists unlogged working days from the last six days, oldest first', () => {
-    // Thursday Dec 17: Mon and Tue are working days, Wed is off.
-    expect(catchUpDays('power', '2026-12-17', []).map((d) => d.date)).toEqual([
-      '2026-12-14',
-      '2026-12-15',
+    // Break training starts Thursday Dec 17: the Mon/Tue team practices are never "missed".
+    expect(catchUpDays('power', '2026-12-17', [])).toEqual([]);
+    expect(catchUpDays('power', '2026-12-19', []).map((d) => d.date)).toEqual([
+      '2026-12-17',
+      '2026-12-18',
     ]);
     const logged = [
-      { date: '2026-12-14', title: title('power', '2026-12-14'), modality: 'row' as const },
+      { date: '2026-12-17', title: title('power', '2026-12-17'), modality: 'erg' as const },
     ];
-    expect(catchUpDays('power', '2026-12-17', logged).map((d) => d.date)).toEqual(['2026-12-15']);
-    // Monday Dec 21 reaches back into last week but not before Tuesday Dec 15.
+    expect(catchUpDays('power', '2026-12-19', logged).map((d) => d.date)).toEqual(['2026-12-18']);
+    // Monday Dec 21 reaches back into last week but not before Thursday Dec 17.
     expect(catchUpDays('balanced', '2026-12-21', []).map((d) => d.date)).toEqual([
-      '2026-12-15',
       '2026-12-17',
       '2026-12-18',
       '2026-12-19',
@@ -89,11 +89,15 @@ describe('break plan logging', () => {
       { date: '2026-12-14', title: 'Erg', modality: 'erg' as const },
     ];
     expect(otherRowing(byHand, 'power', day).map((e) => e.title)).toEqual(['Eights']);
-    expect(catchUpDays('power', '2026-12-17', byHand)).toEqual([]);
-    const liftOnly = [{ date: '2026-12-15', title: 'Lift', modality: 'lift' as const }];
-    expect(catchUpDays('power', '2026-12-17', liftOnly).map((d) => d.date)).toEqual([
-      '2026-12-14',
-      '2026-12-15',
+    const lateByHand = [
+      { date: '2026-12-17', title: 'Erg', modality: 'erg' as const },
+      { date: '2026-12-18', title: 'Row', modality: 'row' as const },
+    ];
+    expect(catchUpDays('power', '2026-12-19', lateByHand)).toEqual([]);
+    const liftOnly = [{ date: '2026-12-18', title: 'Lift', modality: 'lift' as const }];
+    expect(catchUpDays('power', '2026-12-19', liftOnly).map((d) => d.date)).toEqual([
+      '2026-12-17',
+      '2026-12-18',
     ]);
     const plan = {
       date: '2026-12-15',
