@@ -1,5 +1,6 @@
 import { addDays } from '../../../shared/dates';
 import {
+  BREAK_PLAN,
   BREAK_PLAN_END,
   BREAK_PLAN_START,
   BREAK_PLAN_ZONES,
@@ -71,6 +72,7 @@ export function catchUpDays<T extends Pick<Entry, 'date' | 'title' | 'modality'>
     const day = breakPlanDay(group, addDays(today, -back));
     if (
       day &&
+      day.date >= BREAK_PLAN[group].starts &&
       !isOffDay(day) &&
       !loggedEntry(entries, group, day) &&
       !otherRowing(entries, group, day).length
