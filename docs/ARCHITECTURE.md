@@ -97,6 +97,29 @@ current week (target history rows carry the mode) and clears personal targets fr
 since they were chosen for the other kind of training. Past weeks keep their targets and all entries stay.
 `GET /api/config.group_targets` is the set in force; `GET /api/admin/settings` returns both sets.
 
+### Winter break groups (Dec 14 2026 – Jan 3 2027)
+
+The coaches split rowers into three break groups, separate from frosh/normal/u23: Power, Balanced and
+Aerobic. Each group's three-week schedule is version-controlled in `shared/breakPlan.ts`: per day, the
+session text (AM, and PM on double threshold days), planned meters by zone (sheet B1/B2 and A1/A2 are
+summed into B and A), and whether it is logged as `row` (the Dec 14–15 eights) or `erg`; per week, the
+"within this week" notes and the extra E the sheet adds on Sunday's line. Tests pin every day and week
+total to the coaches' sheets. Sundays are off; the Sunday figure is extra E done on any day.
+
+A rower's group is their own pick (`break_groups` table) or, until they pick, the coaches' list entry for
+their roster name (case-insensitive, a few known spellings included). Unmatched rowers are asked to
+pick. Staff see no other rower's group through this endpoint.
+
+In break mode, Home shows "Today's Workout" for the caller's group with **I Did It**, which opens Log
+prefilled with the day's activity, date, planned meters (credited 1:1 through the normal break
+factor) and title `<Group> plan · <headline>`; notes stay empty for the rower, and they can change any
+of it before saving. Erg or row workouts already on that date (logged by hand) keep the day off the
+catch-up list, and on today's card they show a warning and make I Did It secondary, so a session is
+not logged twice. A day counts as logged when the rower has a workout on that date with that title. The
+card also lists the current week's earlier unlogged days, and Plan gains a "Break Plan" tab with the
+whole schedule and the group picker. Weekly targets are unchanged by groups. Strength and the extra E
+minutes are logged with the existing break activities.
+
 ### OYO workouts per fortnight (guidance shown on the Plan screen)
 
 | Session            | Splits         | Frequency | Load      |
@@ -300,6 +323,7 @@ team_plan_slots(week_start TEXT, day INT (0=Mon..6), slot ('AM'|'PM1'|'PM2'), ki
                 PK(week_start,day,slot)) -- one team-wide dated schedule, not per group
 team_plan_totals(week_start TEXT PK, label)
 my_plans(user_id, start_date, rest_days_json, updated_at, PK(user_id, start_date))
+break_groups(user_id PK, group_key ('power'|'balanced'|'aerobic'), updated_at)   -- v22; deleted with the account
 my_plan_sessions(user_id, start_date, week, day, slot, modality, zone, distance_m NULL, note,
                  PK(user_id, start_date, week, day, slot))
 notifications(id PK, user_id, kind ('kudos'|'comment'|'announcement'|'tag'|'mention'|'report'), actor_id, entry_id NULL, created_at, read_at NULL)
@@ -317,7 +341,7 @@ announcement reference (no foreign key); API hydration exposes it as optional `a
 `entry_id` null. Other kinds retain workout references. Legacy announcement rows have no reference and
 retain author/time fallback resolution. This is backward compatible and requires no migration (schema v15).
 
-Schema migrations: a `schema_version` setting, currently 21 (21 adds nullable `entries.activity`, idempotently); migrations run in the DO constructor via `blockConcurrencyWhile`.
+Schema migrations: a `schema_version` setting, currently 22 (21 adds nullable `entries.activity`, idempotently; 22 adds `break_groups`); migrations run in the DO constructor via `blockConcurrencyWhile`.
 Version 19 transactionally creates the dated team-plan tables with IF NOT EXISTS and seeds only
 2026-11-09 with the supplied 14 slots (all zones NULL, no total), using INSERT OR IGNORE inside
 the guarded v19 step. It never copies the old example fortnight, modifies legacy tables, or
@@ -933,6 +957,9 @@ Config: `GET /api/config` (factors, group targets, season start, presets, zones 
 `today` and `current_week_start` as YYYY-MM-DD in America/Los_Angeles) — public to logged-in users.
 `GET /api/me/target` returns the effective current-week target:
 `{ week_start, target_m, source: 'personal' | 'group' }`.
+`GET /api/me/break-group` returns `BreakGroupChoice` `{ group: 'power'|'balanced'|'aerobic'|null,
+source: 'chosen'|'roster'|null }` for the caller only; `PUT /api/me/break-group` takes `{ group }`
+(400 for anything else) and stores the caller's pick. See "Winter break groups" in §2.
 Entries: `GET /api/entries?scope=feed|mine|user:<id>&cursor=` (feed = team-visible, newest first, paginated 20),
 `POST /api/entries`, `GET/PATCH/DELETE /api/entries/:id` (owner or staff), `POST/DELETE /api/entries/:id/kudos`,
 `GET/POST /api/entries/:id/comments` (both return comments with `author: PublicUser`),

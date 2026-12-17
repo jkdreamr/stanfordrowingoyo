@@ -28,6 +28,7 @@ import {
 import { LoadState } from '../components/shell/LoadState';
 import { PlanWeek } from '../components/plan/PlanWeek';
 import { MyFortnight } from '../components/plan/MyFortnight';
+import { BreakPlan } from '../components/plan/BreakPlan';
 import { scheduleWeek, scheduleWeeks } from '../components/plan/schedule';
 import { WeekStepper } from '../components/plan/WeekStepper';
 import { formulaFactor, targetDistance, zonePace } from './plan/calculator';
@@ -42,6 +43,7 @@ const MODES = [
   { value: 'run', label: 'Run' },
 ] as const;
 const NAMES = {
+  break: 'Break Plan',
   schedule: 'Schedule',
   mine: 'My Fortnight',
   guidance: 'Guide',
@@ -53,8 +55,19 @@ type TabKey = keyof typeof NAMES;
 export default function Plan() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
+  const config = useConfig();
+  const me = useMe();
+  // The Break Plan tab exists only while the team logs break training, and leads there.
+  const breakMode = config.data?.training_mode === 'break';
+  const keys = (Object.keys(NAMES) as TabKey[]).filter(
+    (key) => key !== 'break' || breakMode || (!config.data && requested === 'break'),
+  );
   const tab: TabKey =
-    requested && Object.hasOwn(NAMES, requested) ? (requested as TabKey) : 'schedule';
+    requested && keys.includes(requested as TabKey)
+      ? (requested as TabKey)
+      : breakMode
+        ? 'break'
+        : 'schedule';
   const changeTab = (value: TabKey) =>
     setParams(
       (previous) => {
@@ -75,8 +88,6 @@ export default function Plan() {
         { replace: true },
       );
   }, [requested, tab, setParams]);
-  const config = useConfig();
-  const me = useMe();
   return (
     <div className="[&_.ui-tabs]:mx-4 [&_.ui-tabs_button]:shrink-0 max-sm:[&_.ui-tabs]:gap-2 max-sm:[&_.ui-tabs_button]:text-caption">
       <PageHeader title="Plan" />
@@ -84,7 +95,7 @@ export default function Plan() {
         label="Plan"
         value={tab}
         onChange={changeTab}
-        tabs={(Object.keys(NAMES) as TabKey[]).map((value) => ({
+        tabs={keys.map((value) => ({
           value,
           label: NAMES[value],
           content:
@@ -96,6 +107,8 @@ export default function Plan() {
                   void me.refetch();
                 }}
               />
+            ) : value === 'break' ? (
+              <BreakPlan config={config.data} />
             ) : value === 'schedule' ? (
               <Schedule today={config.data.today} />
             ) : value === 'mine' ? (

@@ -1,4 +1,5 @@
 import type {
+  BreakGroup,
   Modality,
   Announcement,
   Comment,
@@ -300,6 +301,7 @@ export function createFixtures(now = new Date()) {
     });
   return {
     myPlans: [] as (MyPlanInput & { user_id: string; updated_at: string })[],
+    breakGroups: {} as Record<string, BreakGroup>,
     tags,
     mentions,
     users,

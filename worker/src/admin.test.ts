@@ -148,6 +148,8 @@ const endpoints: Record<keyof Api, true> = {
   'DELETE /api/me/passkeys/:id': true,
   'GET /api/me/target': true,
   'PUT /api/me/target': true,
+  'GET /api/me/break-group': true,
+  'PUT /api/me/break-group': true,
   'GET /api/me/plan': true,
   'PUT /api/me/plan': true,
   'DELETE /api/me/plan/:start': true,

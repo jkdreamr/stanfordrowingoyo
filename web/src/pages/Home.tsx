@@ -27,6 +27,8 @@ import { HeaderActions } from '../components/shell/HeaderActions';
 import { LoadState } from '../components/shell/LoadState';
 import { ModalityIcon } from '../components/shell/ModalityIcon';
 import { TodaysPlan } from '../components/plan/TodaysPlan';
+import { BreakToday } from '../components/plan/BreakToday';
+import { breakPlanActive } from '../lib/breakPlan';
 import { InstallBanner } from '../components/InstallBanner';
 import { LastWeekRecap } from '../components/LastWeekRecap';
 import { TeamChallenges } from '../components/TeamChallenges';
@@ -70,6 +72,7 @@ export default function Page() {
       </>
     );
   const days = daysLeft(config.today, config.current_week_start);
+  const breakPlan = config.training_mode === 'break' && breakPlanActive(config.today);
   const recent = week.entries.map((e) => e.preset_id).filter(Boolean);
   const presets = config.presets
     .filter((p) => p.active)
@@ -112,9 +115,10 @@ export default function Page() {
             Weekly target hit
           </span>
         )}
+        {breakPlan && <BreakToday config={config} week={week} />}
         <BerkeleyRace week={config.current_week_start} />
         <TeamChallenges today={config.today} />
-        <TodaysPlan today={config.today} />
+        {!breakPlan && <TodaysPlan today={config.today} />}
         <ListGroup>
           <ListRow title="Announcements" to="/announcements" />
         </ListGroup>

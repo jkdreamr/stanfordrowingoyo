@@ -7,6 +7,7 @@ import {
   breakMeters,
 } from '../../../shared/breakTraining';
 import type {
+  BreakGroup,
   AccountDataExport,
   WeeklyRecap,
   ErgTest,
@@ -51,6 +52,7 @@ import {
 import { GROUP_TARGETS, PLAN_SLOTS, PLAN_TOTALS, PRESETS } from '../../../shared/seed';
 import { TEAM_PLAN_CURRENT_SLOTS, TEAM_PLAN_SEED_WEEK } from '../../../shared/teamPlan';
 import { createFixtures, publicUser } from './fixtures';
+import { BREAK_GROUPS, rosterBreakGroup } from '../../../shared/breakPlan';
 import { mentionIds } from '../lib/social';
 import { generatedImage } from './images';
 import { previewRoster } from '../pages/admin/roster';
@@ -1915,6 +1917,22 @@ export function createMockApi({
           return empty();
         }
         fail(405, 'Method not allowed');
+      }
+      if (path === '/api/me/break-group') {
+        if (method === 'PUT') {
+          if (!BREAK_GROUPS.includes(body.group as BreakGroup))
+            fail(400, 'Break group is invalid.');
+          state.breakGroups[user.id] = body.group as BreakGroup;
+        } else if (method !== 'GET') fail(405, 'Method not allowed');
+        const chosen = state.breakGroups[user.id];
+        const roster = rosterBreakGroup(user.name);
+        return json(
+          chosen
+            ? { group: chosen, source: 'chosen' }
+            : roster
+              ? { group: roster, source: 'roster' }
+              : { group: null, source: null },
+        );
       }
       if (path === '/api/me/target') {
         const week = weekStart(today(now()));
