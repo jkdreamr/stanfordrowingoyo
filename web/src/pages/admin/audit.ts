@@ -1,6 +1,6 @@
 import type { AuditLog } from '../../../../shared/types';
 import { formatNumber } from '../../lib/format';
-import { groupLabels, roleLabels } from './roster';
+import { groupLabels, roleLabels } from './rosterData';
 
 type Detail = Record<string, unknown>;
 const object = (value: unknown): Detail =>

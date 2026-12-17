@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFixtures } from '../../mock/fixtures';
-import { csvRecords, mergePeople, previewRoster } from './roster';
+import { csvRecords, mergePeople, previewRoster } from './rosterData';
 
 describe('roster people', () => {
   it('merges claimed rows once and includes users without roster rows', () => {
