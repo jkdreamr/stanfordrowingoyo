@@ -22,6 +22,7 @@ import { BreakZones } from '../components/plan/BreakPlanParts';
 import { ModalityIcon } from '../components/shell/ModalityIcon';
 import { MODALITY_LABELS } from '../lib/entryDisplay';
 import {
+  activeZones,
   BREAK_CATEGORIES,
   breakActivityFor,
   convertDistance,
@@ -307,6 +308,11 @@ function LogForm({
     };
   }, [entry]);
   const values = logValues(draft, config, photos.photos);
+  const zones = activeZones(draft);
+  const hasZoneErrors =
+    zones !== null &&
+    (Boolean(values.errors.zones) ||
+      Object.keys(values.errors).some((key) => key.startsWith('zone_')));
   const zoneFields = Object.keys(draft.zones ?? {}).sort((a, b) => {
     const first = ZONE_METER_ORDER.indexOf(a);
     const second = ZONE_METER_ORDER.indexOf(b);
@@ -557,7 +563,7 @@ function LogForm({
               onBlur={() => setTouched((current) => ({ ...current, minutes: true }))}
               error={error('minutes')}
             />
-          ) : draft.zones !== null ? (
+          ) : zones !== null ? (
             <section>
               <h2 className="mb-3 text-subhead">Zone Meters</h2>
               <div className="field-pair">
@@ -639,10 +645,7 @@ function LogForm({
           )}
           <Card>
             <p className="text-caption text-muted">Equivalent Distance</p>
-            {!values.errors.distance &&
-            !values.errors.minutes &&
-            !values.errors.zones &&
-            !Object.keys(values.errors).some((key) => key.startsWith('zone_')) ? (
+            {!values.errors.distance && !values.errors.minutes && !hasZoneErrors ? (
               <>
                 <p className="mt-2 text-title1 tabular-nums">
                   ={' '}
@@ -692,7 +695,7 @@ function LogForm({
                 <p className="mt-2 text-footnote text-muted">
                   {timed
                     ? 'Enter minutes'
-                    : draft.zones !== null
+                    : zones !== null
                       ? 'Enter meters in at least one zone'
                       : 'Enter a distance'}
                 </p>

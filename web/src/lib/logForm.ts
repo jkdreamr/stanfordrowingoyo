@@ -66,6 +66,9 @@ export function isRowing(draft: Pick<LogDraft, 'activity' | 'modality'>) {
   const modality = draft.activity ? BREAK_ACTIVITY_CONFIG[draft.activity].modality : draft.modality;
   return modality === 'erg' || modality === 'row';
 }
+export function activeZones(draft: LogDraft): LogDraft['zones'] {
+  return draft.activity && isRowing(draft) && !isTimedActivity(draft.activity) ? draft.zones : null;
+}
 const oyoModality = (value: EntryModality | undefined): Modality | undefined =>
   value === 'erg' || value === 'bike' || value === 'run' ? value : undefined;
 /** The break activity that stands in for an OYO preset, plan session or draft. */
@@ -146,12 +149,11 @@ export function currentDraft(
 }
 /** Switch break activity, keeping what was typed where it still applies. */
 export function withActivity(draft: LogDraft, activity: BreakActivity): LogDraft {
+  const zones = activeZones({ ...draft, activity });
   const miles = draft.unit === 'mi' && activity !== 'run';
-  const zones = isRowing({ activity, modality: draft.modality }) ? draft.zones : null;
   return {
     ...draft,
     activity,
-    zones,
     unit: miles ? 'm' : draft.unit,
     distance:
       zones !== null
@@ -198,11 +200,8 @@ function zoneTotalMeters(zones: LogDraft['zones']) {
 }
 function breakWork(draft: LogDraft) {
   const timed = isTimedActivity(draft.activity);
-  const distance = timed
-    ? 0
-    : draft.zones !== null
-      ? zoneTotalMeters(draft.zones)
-      : distanceMeters(draft);
+  const zones = activeZones(draft);
+  const distance = timed ? 0 : zones !== null ? zoneTotalMeters(zones) : distanceMeters(draft);
   const duration = timed
     ? draft.minutes
       ? Number(draft.minutes) * 60
@@ -216,8 +215,9 @@ function breakReceipt(draft: LogDraft, activity: BreakActivity, config: Config) 
   const { timed, distance, duration } = breakWork(draft);
   const factor = config.break_factors[activity];
   const amount = timed ? (duration ?? 0) / 60 : distance;
-  const zoneMeters = numericZoneMeters(draft.zones);
-  const zoned = draft.zones !== null && isRowing(draft);
+  const zones = activeZones(draft);
+  const zoneMeters = numericZoneMeters(zones);
+  const zoned = zones !== null;
   const equivalent = zoned
     ? zonedBreakMeters(activity, zoneMeters, config.break_factors, config.zone_factors)
     : breakMeters(activity, distance, duration, config.break_factors);
@@ -279,16 +279,17 @@ export function logValues(
   photos: readonly { key: string; id?: string; file?: File }[] = [],
 ) {
   const activity = draft.activity;
+  const zones = activeZones(draft);
   const work = activity
     ? breakWork(draft)
     : {
         timed: false,
-        distance: draft.zones !== null ? zoneTotalMeters(draft.zones) : distanceMeters(draft),
+        distance: zones !== null ? zoneTotalMeters(zones) : distanceMeters(draft),
         duration: draft.duration ? parseDuration(draft.duration) : null,
       };
   const { timed, distance, duration } = work;
   const rowing = isRowing(draft);
-  const zoneMeters = numericZoneMeters(draft.zones);
+  const zoneMeters = numericZoneMeters(zones);
   const derivedSplit =
     (activity ? rowing : draft.modality === 'erg') && duration !== null && distance > 0
       ? splitFromTime(duration, distance)
@@ -298,14 +299,11 @@ export function logValues(
     const minutes = Number(draft.minutes);
     if (!draft.minutes || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
       errors.minutes = 'Enter 1–1,440 whole minutes';
-  } else if (
-    draft.zones === null &&
-    (!Number.isInteger(distance) || distance < 1 || distance > 200000)
-  )
+  } else if (zones === null && (!Number.isInteger(distance) || distance < 1 || distance > 200000))
     errors.distance =
       draft.unit === 'mi' ? 'Enter a distance up to 124 miles' : 'Enter 1–200,000 whole meters';
-  if (draft.zones !== null) {
-    for (const [zone, raw] of Object.entries(draft.zones)) {
+  if (zones !== null) {
+    for (const [zone, raw] of Object.entries(zones)) {
       const meters = raw.trim() ? Number(raw) : 0;
       if (
         !config.zones.includes(zone as Zone) ||
@@ -371,7 +369,7 @@ export function logValues(
     zone: activity ? 'E' : draft.zone,
     distance_m: distance,
     activity,
-    zone_meters: draft.zones !== null && activity && rowing ? zoneMeters : null,
+    zone_meters: zones !== null ? zoneMeters : null,
     duration_s: duration,
     avg_split_s: split,
     stroke_rate: rateShown && draft.rate ? Number(draft.rate) : null,
@@ -386,7 +384,7 @@ export function logValues(
     input,
     derivedSplit,
     equivalent: activity
-      ? draft.zones !== null && rowing
+      ? zones !== null
         ? zonedBreakMeters(activity, zoneMeters, config.break_factors, config.zone_factors)
         : breakMeters(activity, distance, duration, config.break_factors)
       : equivalentMeters(

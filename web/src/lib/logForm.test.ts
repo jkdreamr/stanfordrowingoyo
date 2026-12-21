@@ -185,7 +185,7 @@ describe('break training log form', () => {
       preset_id: null,
     });
   });
-  it('restores and clears per-zone draft meters with activity changes', () => {
+  it('restores and keeps per-zone draft meters with activity changes', () => {
     const restored = logDraft(
       config.today,
       {
@@ -211,7 +211,25 @@ describe('break training log form', () => {
         { ...logDraft(config.today, undefined, undefined, 'break'), zones: { E: '6000' } },
         'run',
       ).zones,
-    ).toBeNull();
+    ).toEqual({ E: '6000' });
+  });
+  it('keeps zoned scoring across activity switches but scores Run by distance', () => {
+    const erg = {
+      ...start(),
+      zones: { E: '6000', D: '12000' },
+      distance: '18000',
+    };
+    expect(logValues(erg, config).equivalent).toBe(22200);
+
+    const run = withActivity(erg, 'run');
+    const runValues = logValues(run, config);
+    expect(run.zones).toEqual(erg.zones);
+    expect(runValues.input).toMatchObject({ distance_m: 18000, zone_meters: null });
+    expect(runValues.equivalent).toBe(Math.round(18000 * config.break_factors.run));
+
+    const resumedErg = withActivity(run, 'erg');
+    expect(resumedErg.zones).toEqual(erg.zones);
+    expect(logValues(resumedErg, config).equivalent).toBe(22200);
   });
   it('scores timed activities on minutes and requires them', () => {
     const lift = { ...start(), activity: 'lift_plan' as const };
