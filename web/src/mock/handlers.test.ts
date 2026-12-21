@@ -5,6 +5,7 @@ import type {
   LeaderboardRow,
   Page,
   SeasonStats,
+  Settings,
   WeekStats,
   PerceptionStart,
 } from '../../../shared/types';
@@ -140,6 +141,77 @@ it('exports mock account JSON and CSV without teammate private data', async () =
   const csv = await request('/me/export/workouts');
   expect(csv.headers.get('Content-Type')).toBe('text/csv');
   expect(await csv.text()).toContain('id,date,week_start');
+});
+it('validates, scores, recalculates, and persists mock zone-meter entries', async () => {
+  const { request, state } = setup();
+  const create = (body: unknown) => request('/entries', 'POST', body);
+  const zoned = await create({
+    ...input,
+    activity: 'erg',
+    distance_m: 18000,
+    zone_meters: { E: 6000, D: 12000 },
+  });
+  expect(zoned.status).toBe(201);
+  const entry = (await zoned.json()) as EntryDetail;
+  expect(entry).toMatchObject({
+    zone_meters: { E: 6000, D: 12000 },
+    mode_factor: 1,
+    zone_factor: 1.2333333333333334,
+    equiv_m: 22200,
+  });
+  for (const body of [
+    { ...input, activity: 'run', distance_m: 18000, zone_meters: { E: 6000, D: 12000 } },
+    { ...input, activity: 'erg', distance_m: 17999, zone_meters: { E: 6000, D: 12000 } },
+    { ...input, activity: 'erg', distance_m: 18000, zone_meters: { E: 6000, T: 12000 } },
+    { ...input, activity: 'erg', distance_m: 18000, zone_meters: { E: 0, D: 0 } },
+  ])
+    expect((await create(body)).status).toBe(400);
+  await request('/auth/login', 'POST', {
+    email: state.users.find((user) => user.role === 'admin')!.email,
+    password: 'password',
+  });
+  const settings = (await (await request('/admin/settings')).json()) as Settings;
+  expect(
+    (
+      await request('/admin/settings', 'PATCH', {
+        zone_factors: { ...settings.zone_factors, D: 1.5 },
+      })
+    ).status,
+  ).toBe(200);
+  const unchanged = await request('/entries/' + entry.id, 'PATCH', {
+    distance_m: 18000,
+    zone_meters: { E: 6000, D: 12000 },
+  });
+  expect(await unchanged.json()).toMatchObject({
+    zone_factor: 1.2333333333333334,
+    equiv_m: 22200,
+  });
+  const recalculated = (await (await request('/admin/recalculate', 'POST')).json()) as {
+    updated: number;
+  };
+  expect(recalculated.updated).toBeGreaterThan(0);
+  expect(await (await request('/entries/' + entry.id)).json()).toMatchObject({
+    zone_meters: { E: 6000, D: 12000 },
+    zone_factor: 1.3333333333333333,
+    equiv_m: 24000,
+  });
+  const changed = await request('/entries/' + entry.id, 'PATCH', {
+    distance_m: 16000,
+    zone_meters: { E: 6000, D: 10000 },
+  });
+  expect(await changed.json()).toMatchObject({
+    zone_meters: { E: 6000, D: 10000 },
+    zone_factor: 1.3125,
+    equiv_m: 21000,
+  });
+  const cleared = await request('/entries/' + entry.id, 'PATCH', {
+    distance_m: 16000,
+    zone_meters: null,
+  });
+  expect(cleared.status).toBe(200);
+  expect(await cleared.json()).toMatchObject({ zone_meters: null, equiv_m: 16000 });
+  const csv = await request('/admin/export?start=2026-11-01&end=2026-11-10');
+  expect((await csv.text()).split('\r\n')[0].split(',')).toContain('zone_meters');
 });
 it('confirms mock admin removal and clears linked data without auditing the email', async () => {
   const { request, state } = setup();

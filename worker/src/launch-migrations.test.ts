@@ -33,7 +33,13 @@ function reset(storage: DurableObjectStorage) {
 }
 
 function expectLatest(storage: DurableObjectStorage) {
-  expect(getSetting(storage, 'schema_version')).toBe(22);
+  expect(getSetting(storage, 'schema_version')).toBe(23);
+  expect(
+    storage.sql
+      .exec<{ name: string }>('PRAGMA table_info(entries)')
+      .toArray()
+      .map((column) => column.name),
+  ).toContain('zone_meters');
   expect(
     storage.sql
       .exec<{ name: string }>('PRAGMA table_info(users)')
@@ -234,8 +240,9 @@ it('upgrades populated v10 tables to 15 without changing existing rows', async (
                 return row;
               })
             : table === 'entries'
-              ? rows.map(({ activity, ...row }) => {
+              ? rows.map(({ activity, zone_meters, ...row }) => {
                   expect(activity).toBeNull();
+                  expect(zone_meters).toBeNull();
                   return row;
                 })
               : rows,
@@ -301,7 +308,7 @@ it('upgrades a v16 database through v17, v18 and v19 without losing results', as
         return result;
       },
     } as DurableObjectStorage);
-    expect(versions).toEqual([17, 18, 19, 20, 21, 22]);
+    expect(versions).toEqual([17, 18, 19, 20, 21, 22, 23]);
     expectLatest(storage);
     storage.sql.exec("INSERT INTO game_progress VALUES ('u','wordguess','2026-03-10','{}',?)", now);
     storage.sql.exec("INSERT INTO reminder_sends VALUES ('u','2026-03-10')");
@@ -314,5 +321,96 @@ it('upgrades a v16 database through v17, v18 and v19 without losing results', as
     expect(storage.sql.exec('SELECT user_id FROM reminder_sends').toArray()).toEqual([
       { user_id: 'u' },
     ]);
+  });
+});
+
+it('backfills matching v22 rowing plan entries with scaled zone meters', async () => {
+  const stub = bindings.TEAM.get(bindings.TEAM.idFromName(crypto.randomUUID()));
+  await runInDurableObject(stub, (_, state) => {
+    const storage = state.storage;
+    reset(storage);
+    migrate({
+      sql: storage.sql,
+      transactionSync: (callback: () => unknown) => {
+        const version = storage.sql
+          .exec<{ value_json: string }>(
+            "SELECT value_json FROM settings WHERE key='schema_version'",
+          )
+          .toArray()[0];
+        if (!version || Number(version.value_json) < 22) return storage.transactionSync(callback);
+      },
+    } as DurableObjectStorage);
+    expect(getSetting(storage, 'schema_version')).toBe(22);
+    const sql = storage.sql;
+    sql.exec(
+      "INSERT INTO users (id,email,name,password_hash,password_salt,role,group_key,created_at,updated_at) VALUES ('u','rower@example.com','Rower','hash','salt','rower','normal',?,?)",
+      now,
+      now,
+    );
+    const entry = (id: string, distance: number, title: string) =>
+      sql.exec(
+        'INSERT INTO entries (id,user_id,date,week_start,modality,zone,distance_m,activity,title,notes,mode_factor,zone_factor,equiv_m,visibility,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        id,
+        'u',
+        '2026-12-18',
+        '2026-12-14',
+        'erg',
+        'E',
+        distance,
+        'erg',
+        title,
+        '',
+        1,
+        1,
+        distance,
+        'team',
+        now,
+        now,
+      );
+    entry('full', 18000, 'Aerobic plan · E/D - 18k C2 Erg');
+    entry('scaled', 9000, 'Aerobic plan · E/D - 18k C2 Erg');
+    entry('unmatched', 18000, 'Morning E/D - 18k C2 Erg');
+    const versionBefore = sql
+      .exec<{ version: number }>('SELECT version FROM stats_versions WHERE user_id = ?', 'u')
+      .one().version;
+    migrate(storage);
+    expectLatest(storage);
+    const rows = sql
+      .exec<{
+        id: string;
+        zone_meters: string | null;
+        mode_factor: number;
+        zone_factor: number;
+        equiv_m: number;
+      }>('SELECT id,zone_meters,mode_factor,zone_factor,equiv_m FROM entries ORDER BY id')
+      .toArray();
+    expect(rows).toEqual([
+      {
+        id: 'full',
+        zone_meters: JSON.stringify({ E: 6000, D: 12000 }),
+        mode_factor: 1,
+        zone_factor: 1.2333333333333334,
+        equiv_m: 22200,
+      },
+      {
+        id: 'scaled',
+        zone_meters: JSON.stringify({ E: 3000, D: 6000 }),
+        mode_factor: 1,
+        zone_factor: 1.2333333333333334,
+        equiv_m: 11100,
+      },
+      {
+        id: 'unmatched',
+        zone_meters: null,
+        mode_factor: 1,
+        zone_factor: 1,
+        equiv_m: 18000,
+      },
+    ]);
+    expect(
+      sql
+        .exec<{ version: number }>('SELECT version FROM stats_versions WHERE user_id = ?', 'u')
+        .one().version,
+    ).toBe(versionBefore + 2);
   });
 });

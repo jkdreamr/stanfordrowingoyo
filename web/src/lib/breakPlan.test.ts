@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { breakPlanDay, breakPlanTitle } from '../../../shared/breakPlan';
-import { logDraft, logValues } from './logForm';
+import { logDraft, logReceipt, logValues } from './logForm';
 import {
   breakDayLink,
   breakPlanActive,
@@ -25,6 +25,7 @@ describe('break plan logging', () => {
     expect(draft).toMatchObject({
       activity: 'erg',
       distance: '33000',
+      zones: { E: '11000', D: '13500', C: '8500' },
       unit: 'm',
       date: '2026-12-18',
       title: 'Power plan · Double Threshold Day',
@@ -47,6 +48,29 @@ describe('break plan logging', () => {
     expect(values.equivalent).toBe(15000);
     expect(values.input.activity).toBe('erg');
     expect(values.input.distance_m).toBe(15000);
+  });
+  it('prefills and scores the aerobic E/D session by zone', () => {
+    const draft = plannedDraft(base, 'aerobic', '2026-12-18', '2026-12-18')!;
+    const config = {
+      break_factors: BREAK_FACTORS,
+      today: '2026-12-18',
+      zones: ZONES,
+      mode_factors: MODE_FACTORS,
+      zone_factors: ZONE_FACTORS,
+    } as unknown as Config;
+    const values = logValues(draft, config);
+    expect(draft).toMatchObject({
+      zones: { E: '6000', D: '12000' },
+      distance: '18000',
+      unit: 'm',
+    });
+    expect(values.errors).toEqual({});
+    expect(values.equivalent).toBe(22200);
+    expect(values.input).toMatchObject({
+      distance_m: 18000,
+      zone_meters: { E: 6000, D: 12000 },
+    });
+    expect(logReceipt(draft, config)).toContain('22,200 E-meters');
   });
   it('gives no draft for off days, future days or dates outside the block', () => {
     expect(plannedDraft(base, 'power', '2026-12-16', '2026-12-16')).toBeUndefined();

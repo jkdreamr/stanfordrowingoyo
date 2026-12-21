@@ -223,6 +223,8 @@ export interface EntryInput {
    * mode and zone factors; minutes activities require duration_s (60–86400).
    */
   activity?: BreakActivity | null;
+  /** Planned rowing metres by zone; null for OYO and non-plan break entries. */
+  zone_meters?: Partial<Record<Zone, number>> | null;
   duration_s?: number | null;
   avg_split_s?: number | null;
   stroke_rate?: number | null;

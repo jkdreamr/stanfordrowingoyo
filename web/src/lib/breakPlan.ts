@@ -20,13 +20,19 @@ export const CATCH_UP_DAYS = 6;
 export function breakDayLink(date: string) {
   return `/log?breakday=${encodeURIComponent(date)}`;
 }
-/** The Log form for a plan day: the day's activity, date, meters and title. Notes stay the rower's. */
+/** The Log form for a plan day: activity, date, zone meters and title. Notes stay the rower's. */
 export function plannedDraft(base: LogDraft, group: BreakGroup, date: string, today: string) {
   const day = breakPlanDay(group, date);
   if (!day || isOffDay(day) || date > today) return undefined;
   return {
     ...base,
     activity: day.activity,
+    zones: Object.fromEntries(
+      BREAK_PLAN_ZONES.filter((zone) => (day.zones[zone] ?? 0) > 0).map((zone) => [
+        zone,
+        String(day.zones[zone]),
+      ]),
+    ),
     minutes: '',
     distance: String(dayMeters(day)),
     unit: 'm' as const,

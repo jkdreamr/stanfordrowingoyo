@@ -5,8 +5,19 @@ import { HttpError } from '../http';
 import { deleteUnreferencedImages } from './images';
 import { notify } from './notifications';
 import { closeReports } from './reports';
+export function entryFromRow(row: Row<Entry> | Entry): Entry {
+  const zoneMeters = (row as unknown as { zone_meters: unknown }).zone_meters;
+  return {
+    ...row,
+    zone_meters:
+      typeof zoneMeters === 'string'
+        ? (JSON.parse(zoneMeters) as Entry['zone_meters'])
+        : ((zoneMeters ?? null) as Entry['zone_meters']),
+  };
+}
 export function findEntry(storage: DurableObjectStorage, id: string) {
-  return storage.sql.exec<Row<Entry>>('SELECT * FROM entries WHERE id = ?', id).toArray()[0];
+  const row = storage.sql.exec<Row<Entry>>('SELECT * FROM entries WHERE id = ?', id).toArray()[0];
+  return row ? entryFromRow(row) : undefined;
 }
 export function visibleEntry(storage: DurableObjectStorage, id: string, _viewer: string) {
   const entry = findEntry(storage, id);
@@ -15,11 +26,12 @@ export function visibleEntry(storage: DurableObjectStorage, id: string, _viewer:
 }
 export function details(
   storage: DurableObjectStorage,
-  rows: Entry[],
+  rows: (Row<Entry> | Entry)[],
   viewer: string,
 ): EntryDetail[] {
   if (!rows.length) return [];
-  const ids = JSON.stringify(rows.map((row) => row.id));
+  const entries = rows.map(entryFromRow);
+  const ids = JSON.stringify(entries.map((row) => row.id));
   const authors = storage.sql
     .exec<UserRow>(
       'SELECT * FROM users WHERE id IN (SELECT user_id FROM entries WHERE id IN (SELECT value FROM json_each(?)))',
@@ -51,7 +63,7 @@ export function details(
       ids,
     )
     .toArray();
-  return rows.map((row) => ({
+  return entries.map((row) => ({
     tagged: tags
       .filter((tag) => tag.entry_id === row.id)
       .map(({ entry_id: _entry, ...user }) => {
@@ -87,6 +99,7 @@ export function saveEntry(
       'modality',
       'zone',
       'distance_m',
+      'zone_meters',
       'activity',
       'duration_s',
       'avg_split_s',
@@ -102,7 +115,11 @@ export function saveEntry(
       'created_at',
       'updated_at',
     ] as const;
-    const values = keys.map((key) => entry[key]);
+    const values = keys.map((key) =>
+      key === 'zone_meters' && entry.zone_meters !== null
+        ? JSON.stringify(entry.zone_meters)
+        : entry[key],
+    ) as (string | number | null)[];
     if (update) {
       if (
         !storage.sql.exec(
@@ -244,7 +261,8 @@ export function listEntries(
       ...binds,
       21,
     )
-    .toArray();
+    .toArray()
+    .map(entryFromRow);
 }
 export function userEntries(
   storage: DurableObjectStorage,
@@ -260,5 +278,6 @@ export function userEntries(
       start,
       end,
     )
-    .toArray();
+    .toArray()
+    .map(entryFromRow);
 }

@@ -20,6 +20,7 @@ import { getMyPlan } from '../db/myPlan';
 import { WORD_GUESS_ID } from '../../../shared/games/wordGuess';
 import { GAMES } from '../games/registry';
 import * as v from '../validate';
+import { entryFromRow } from '../db/entries';
 function subject(ctx: Context) {
   const viewer = requireUser(ctx);
   const id = new URL(ctx.request.url).searchParams.get('user') ?? viewer.id;
@@ -39,7 +40,8 @@ export function recap(ctx: Context) {
       user.id,
       week,
     )
-    .toArray();
+    .toArray()
+    .map(entryFromRow);
   const summary = weekSummary(ctx.storage, user, week, entries);
   const aggregates = ctx.storage.sql
     .exec<{ week_start: string; total_m: number }>(

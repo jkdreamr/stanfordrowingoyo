@@ -84,10 +84,19 @@ app (1 summer point = 1,000 E-meters). Constants live in `shared/breakTraining.t
 | `ski_cross_country` | other    | minutes   | 210.4          |
 
 `equiv_m = round(amount × factor)`, where amount is `distance_m` or `duration_s / 60`. There is no zone
-factor. A break workout is an entry with `activity` set: the server derives `modality` from it, stores
-zone `E`, `zone_factor` 1, `preset_id` NULL and the activity factor in `mode_factor`. Minutes activities
-require `duration_s` 60–86400 and allow `distance_m` 0; distance activities require `distance_m`
-1–200000. Entries with `activity` NULL are OYO and unchanged. Both kinds count toward `total_m`,
+factor for ordinary break entries. Plan-logged rowing entries may include nullable `zone_meters`
+for `erg`, `erg_pieces`, `row` or `row_pieces` activities. Its keys are zones, values are integers
+from 0–200000, zero values are dropped, and at least one zone must be positive. When present,
+`distance_m` must equal the zone-meter sum. Their score is
+`round(activity_factor × Σ(zone_meters × zone_factor))`; `mode_factor` stores the activity factor,
+`zone_factor` stores the distance-weighted zone factor, and the entry still stores zone `E`.
+Unchanged activity and normalized zone meters preserve their scoring snapshots on edit; changes
+recompute with current settings. Clearing the breakdown returns the entry to ordinary distance scoring.
+OYO entries and non-plan break entries store `zone_meters` as NULL. A break workout is an entry with
+`activity` set: the server derives `modality` from it, stores zone `E`, `preset_id` NULL and the
+activity factor in `mode_factor`. Minutes activities require `duration_s` 60–86400 and allow
+`distance_m` 0; distance activities require `distance_m` 1–200000. Entries with `activity` NULL are
+OYO and unchanged. Both kinds count toward `total_m`,
 `by_modality`, streaks, leaderboards and the Berkeley race; `by_zone` sums OYO entries only. The API
 accepts either kind in either mode; the mode decides which form the app shows and which targets apply.
 
@@ -298,7 +307,8 @@ settings(key PK, value_json)            -- team_code, zone_factors, mode_factors
                                         -- berkeley_pace_percent (optional; absent = 90, no migration)
 weekly_targets(user_id, week_start, target_m, PK(user_id, week_start))
 entries(id PK, user_id, date, week_start, modality ('erg'|'bike'|'run'; break adds 'row'|'lift'|'swim'|'other'),
-        activity TEXT NULL (break training activity; NULL = OYO), zone, distance_m INT, duration_s INT NULL,
+        activity TEXT NULL (break training activity; NULL = OYO), zone, distance_m INT, zone_meters TEXT NULL (v23 JSON),
+        duration_s INT NULL,
         avg_split_s REAL NULL, stroke_rate INT NULL, avg_hr INT NULL, title, notes, preset_id NULL,
         mode_factor REAL, zone_factor REAL, equiv_m INT, visibility ('team'; legacy 'private' input ignored),
         created_at, updated_at)          -- index (week_start), (user_id, date)
@@ -341,7 +351,12 @@ announcement reference (no foreign key); API hydration exposes it as optional `a
 `entry_id` null. Other kinds retain workout references. Legacy announcement rows have no reference and
 retain author/time fallback resolution. This is backward compatible and requires no migration (schema v15).
 
-Schema migrations: a `schema_version` setting, currently 22 (21 adds nullable `entries.activity`, idempotently; 22 adds `break_groups`); migrations run in the DO constructor via `blockConcurrencyWhile`.
+Schema migrations: a `schema_version` setting, currently 23 (21 adds nullable `entries.activity`, idempotently; 22 adds `break_groups`; 23 adds nullable JSON `entries.zone_meters` and backfills matching logged rowing plan entries); migrations run in the DO constructor via `blockConcurrencyWhile`.
+Version 23 scales each matching non-off plan day's zone meters by the logged distance, rounds zones,
+puts the rounding remainder on the largest planned zone, and drops zero zones. It recomputes the
+weighted zone factor and equivalent meters using the entry's existing activity factor and current
+zone factors; other entries remain unchanged. Entry updates run through the existing stats invalidation
+triggers.
 Version 19 transactionally creates the dated team-plan tables with IF NOT EXISTS and seeds only
 2026-11-09 with the supplied 14 slots (all zones NULL, no total), using INSERT OR IGNORE inside
 the guarded v19 step. It never copies the old example fortnight, modifies legacy tables, or

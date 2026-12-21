@@ -826,8 +826,8 @@ describe('settings, presets, recalculation, export and audit', () => {
     expect(text.endsWith('\r\n')).toBe(true);
     const parsed = parseCsv(text);
     expect(parsed).toHaveLength(2);
-    expect(parsed[0].cells).toHaveLength(20);
-    expect(parsed[1].cells[18]).toBe('Comma, "quote"\nnext line');
+    expect(parsed[0].cells).toHaveLength(21);
+    expect(parsed[1].cells[19]).toBe('Comma, "quote"\nnext line');
     expect(parsed[1].cells[3]).toBe(rower.user.email);
     expect((await api('/admin/export', admin)).status).toBe(400);
     expect((await api('/admin/export?start=2026-03-10&end=2026-03-01', admin)).status).toBe(400);

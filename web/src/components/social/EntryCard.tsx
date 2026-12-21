@@ -15,6 +15,7 @@ import {
   formatSplit,
 } from '../../lib/format';
 import { relativeTime } from '../../lib/social';
+import { thousands } from '../../lib/breakPlan';
 import { KudosButton } from './KudosButton';
 import { HighlightBadge } from './HighlightBadge';
 import { PhotoCarousel } from './PhotoCarousel';
@@ -89,6 +90,17 @@ export function EntryCard({
     ...(entry.stroke_rate !== null ? [['Rate', `${formatNumber(entry.stroke_rate)} spm`]] : []),
     ...(entry.avg_hr !== null ? [['HR', `${formatNumber(entry.avg_hr)} bpm`]] : []),
   ];
+  const zoneBreakdown = entry.zone_meters
+    ? Object.entries(entry.zone_meters)
+        .sort(([a], [b]) => {
+          const order = ['R', 'E', 'D', 'C', 'B', 'A'];
+          const first = order.indexOf(a);
+          const second = order.indexOf(b);
+          return (first < 0 ? order.length : first) - (second < 0 ? order.length : second);
+        })
+        .map(([zone, meters]) => `${zone} ${thousands(meters)}`)
+        .join(' · ')
+    : '';
   return (
     <article
       ref={card}
@@ -151,6 +163,9 @@ export function EntryCard({
         {!entry.activity && <ZoneChip zone={entry.zone} />}
       </div>
       <p className="text-title1 tabular-nums">{formatEMeters(entry.equiv_m)}</p>
+      {zoneBreakdown && (
+        <p className="mt-1 text-footnote text-muted tabular-nums">{zoneBreakdown}</p>
+      )}
       <HighlightBadge entry={entry} />
       <dl className="my-4 grid grid-cols-3 gap-x-4 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-6">
         {stats.map(([label, value]) => (
