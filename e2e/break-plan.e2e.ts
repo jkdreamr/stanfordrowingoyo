@@ -99,6 +99,7 @@ test('an aerobic E/D plan logs and edits its zone meters', async ({ makeRower })
   await card.getByRole('link', { name: 'I Did It' }).click();
   await expect(page.getByRole('textbox', { name: 'E Meters', exact: true })).toHaveValue('6000');
   await expect(page.getByRole('textbox', { name: 'D Meters', exact: true })).toHaveValue('12000');
+  await expect(page.getByRole('textbox', { name: 'C Meters', exact: true })).toBeVisible();
   await expect(page.getByText('Total: 18,000 m', { exact: true })).toBeVisible();
   await expect(page.getByText('22,200 E-meters', { exact: false }).first()).toBeVisible();
   const logged = await save(page);
@@ -118,7 +119,31 @@ test('an aerobic E/D plan logs and edits its zone meters', async ({ makeRower })
   await page.goto(`/log?edit=${logged.entry.id}`);
   const dMeters = page.getByRole('textbox', { name: 'D Meters', exact: true });
   await expect(dMeters).toHaveValue('12000');
-  await dMeters.fill('10000');
+  await dMeters.fill('0');
+  await expect(page.getByText('Total: 6,000 m', { exact: true })).toBeVisible();
+  await expect(page.getByText('6,000 E-meters', { exact: false }).first()).toBeVisible();
+  const zeroed = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/api/entries/${logged.entry.id}` &&
+      response.request().method() === 'PATCH',
+  );
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const zeroedResponse = await zeroed;
+  expect(zeroedResponse.status()).toBe(200);
+  expect(zeroedResponse.request().postDataJSON()).toMatchObject({
+    distance_m: 6000,
+    zone_meters: { E: 6000 },
+  });
+  expect(await zeroedResponse.json()).toMatchObject({
+    zone_meters: { E: 6000 },
+    equiv_m: 6000,
+  });
+
+  await page.goto(`/log?edit=${logged.entry.id}`);
+  const restoredDMeters = page.getByRole('textbox', { name: 'D Meters', exact: true });
+  await expect(restoredDMeters).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: 'C Meters', exact: true })).toBeVisible();
+  await restoredDMeters.fill('10000');
   await expect(page.getByText('19,500 E-meters', { exact: false }).first()).toBeVisible();
   const saved = page.waitForResponse(
     (response) =>

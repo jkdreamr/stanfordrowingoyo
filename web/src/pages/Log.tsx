@@ -16,7 +16,7 @@ import {
 } from '../lib/queries';
 import { BREAK_ACTIVITIES, BREAK_ACTIVITY_CONFIG } from '../../../shared/breakTraining';
 import type { BreakActivity, BreakGroup, Zone } from '../../../shared/types';
-import { BREAK_PLAN, breakPlanDay } from '../../../shared/breakPlan';
+import { BREAK_PLAN, BREAK_PLAN_ZONES, breakPlanDay } from '../../../shared/breakPlan';
 import { plannedDraft } from '../lib/breakPlan';
 import { BreakZones } from '../components/plan/BreakPlanParts';
 import { ModalityIcon } from '../components/shell/ModalityIcon';
@@ -86,7 +86,6 @@ import {
 import { FormErrors } from '../components/auth/FormErrors';
 import { logPrefill } from '../lib/myPlan';
 import { LoadState } from '../components/shell/LoadState';
-const ZONE_METER_ORDER = ['R', 'E', 'D', 'C', 'B', 'A'];
 export default function Log() {
   const [params] = useSearchParams();
   const edit = params.get('edit') ?? '';
@@ -313,14 +312,6 @@ function LogForm({
     zones !== null &&
     (Boolean(values.errors.zones) ||
       Object.keys(values.errors).some((key) => key.startsWith('zone_')));
-  const zoneFields = Object.keys(draft.zones ?? {}).sort((a, b) => {
-    const first = ZONE_METER_ORDER.indexOf(a);
-    const second = ZONE_METER_ORDER.indexOf(b);
-    return (
-      (first < 0 ? ZONE_METER_ORDER.length : first) -
-      (second < 0 ? ZONE_METER_ORDER.length : second)
-    );
-  }) as Zone[];
   const valid = Object.keys(values.errors).length === 0;
   function field<K extends keyof LogDraft>(key: K, value: LogDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -567,7 +558,7 @@ function LogForm({
             <section>
               <h2 className="mb-3 text-subhead">Zone Meters</h2>
               <div className="field-pair">
-                {zoneFields.map((zone) => (
+                {BREAK_PLAN_ZONES.map((zone) => (
                   <NumberField
                     key={zone}
                     id={`zone-${zone}`}
