@@ -150,17 +150,12 @@ export function currentDraft(
 /** Switch break activity, keeping what was typed where it still applies. */
 export function withActivity(draft: LogDraft, activity: BreakActivity): LogDraft {
   const zones = activeZones({ ...draft, activity });
-  const miles = draft.unit === 'mi' && activity !== 'run';
+  const miles = draft.unit === 'mi' && activity !== 'run' && zones === null;
   return {
     ...draft,
     activity,
     unit: miles ? 'm' : draft.unit,
-    distance:
-      zones !== null
-        ? String(zoneTotalMeters(zones))
-        : miles && draft.distance
-          ? String(distanceMeters(draft))
-          : draft.distance,
+    distance: miles && draft.distance ? String(distanceMeters(draft)) : draft.distance,
   };
 }
 export function distanceMeters(draft: Pick<LogDraft, 'distance' | 'unit'>) {
@@ -265,9 +260,18 @@ export function suggestedTitle(draft: LogDraft) {
         ? `${formatNumber(minutes)} min ${label}`
         : label;
     }
-    const meters = distanceMeters(draft);
+    const zones = activeZones(draft);
+    const meters = zones !== null ? zoneTotalMeters(zones) : distanceMeters(draft);
     if (!Number.isFinite(meters) || meters <= 0) return label;
-    return `${draft.unit === 'mi' ? `${draft.distance} mi` : draft.unit === 'km' ? formatKm(meters) : formatMeters(meters)} ${label}`;
+    const distanceLabel =
+      zones !== null
+        ? formatMeters(meters)
+        : draft.unit === 'mi'
+          ? `${draft.distance} mi`
+          : draft.unit === 'km'
+            ? formatKm(meters)
+            : formatMeters(meters);
+    return `${distanceLabel} ${label}`;
   }
   const meters = distanceMeters(draft);
   if (!Number.isFinite(meters) || meters <= 0) return 'e.g. 3x6k E';

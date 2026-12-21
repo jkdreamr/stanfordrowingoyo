@@ -322,14 +322,10 @@ function LogForm({
       ? values.errors[key]
       : undefined;
   function zoneField(zone: Zone, value: string) {
-    setDraft((current) => {
-      const zones = { ...current.zones, [zone]: value };
-      const total = Object.values(zones).reduce((sum, raw) => {
-        const meters = Number(raw);
-        return Number.isInteger(meters) && meters > 0 ? sum + meters : sum;
-      }, 0);
-      return { ...current, zones, distance: String(total) };
-    });
+    setDraft((current) => ({
+      ...current,
+      zones: { ...current.zones, [zone]: value },
+    }));
     setTouched((current) => ({ ...current, zones: true, [`zone_${zone}`]: true }));
   }
   const activity = draft.activity;

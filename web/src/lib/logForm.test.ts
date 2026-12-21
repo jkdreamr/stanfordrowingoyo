@@ -231,6 +231,29 @@ describe('break training log form', () => {
     expect(resumedErg.zones).toEqual(erg.zones);
     expect(logValues(resumedErg, config).equivalent).toBe(22200);
   });
+  it('preserves Run miles through a zoned Erg activity switch', () => {
+    const erg = {
+      ...start(),
+      zones: { E: '6000', D: '12000' },
+      distance: '18000',
+    };
+    const run = { ...withActivity(erg, 'run'), unit: 'mi' as const, distance: '5' };
+    const resumedErg = withActivity(run, 'erg');
+
+    expect(resumedErg).toMatchObject({ unit: 'mi', distance: '5' });
+    expect(logValues(resumedErg, config).input).toMatchObject({
+      distance_m: 18000,
+      zone_meters: { E: 6000, D: 12000 },
+    });
+    expect(logValues(resumedErg, config).equivalent).toBe(22200);
+
+    const resumedRun = withActivity(resumedErg, 'run');
+    expect(resumedRun).toMatchObject({ unit: 'mi', distance: '5' });
+    expect(logValues(resumedRun, config).input).toMatchObject({
+      distance_m: 8047,
+      zone_meters: null,
+    });
+  });
   it('scores timed activities on minutes and requires them', () => {
     const lift = { ...start(), activity: 'lift_plan' as const };
     expect(logValues(lift, config).errors.minutes).toBeTruthy();
