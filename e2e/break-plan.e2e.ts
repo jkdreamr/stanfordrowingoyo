@@ -49,7 +49,7 @@ test('a rower picks a break group and logs the day’s workout in two taps', asy
 
   await card.getByRole('link', { name: 'I Did It' }).click();
   await expect(page.getByText('Power plan · Thu, Dec 17', { exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Meters', exact: true })).toHaveValue('18000');
+  await expect(page.getByRole('textbox', { name: 'E Meters', exact: true })).toHaveValue('18000');
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(
     'Power plan · E - 18k C2 Erg',
   );
@@ -81,6 +81,64 @@ test('a rower picks a break group and logs the day’s workout in two taps', asy
   await expect(page.getByText('You picked this group.')).toBeVisible();
   await expect(thursday.getByText('E - 15k C2 or Row', { exact: true })).toBeVisible();
   await expect(thursday.getByRole('link', { name: 'I Did It' })).toBeVisible();
+});
+
+test('an aerobic E/D plan logs and edits its zone meters', async ({ makeRower }) => {
+  const { page, context } = await makeRower();
+  await context.setExtraHTTPHeaders({ 'X-OYO-Test-Now': '2026-12-18T18:00:00Z' });
+  await breakMode(page);
+  await expect(
+    await context.request.put('/api/me/break-group', {
+      data: { group: 'aerobic' },
+      headers: { 'X-OYO-CSRF': '1' },
+    }),
+  ).toBeOK();
+  await page.goto('/');
+  const card = page.locator('.break-today');
+  await expect(card.getByText('E/D - 18k C2 Erg', { exact: true })).toBeVisible();
+  await card.getByRole('link', { name: 'I Did It' }).click();
+  await expect(page.getByRole('textbox', { name: 'E Meters', exact: true })).toHaveValue('6000');
+  await expect(page.getByRole('textbox', { name: 'D Meters', exact: true })).toHaveValue('12000');
+  await expect(page.getByText('Total: 18,000 m', { exact: true })).toBeVisible();
+  await expect(page.getByText('22,200 E-meters', { exact: false }).first()).toBeVisible();
+  const logged = await save(page);
+  expect(logged.sent).toMatchObject({
+    activity: 'erg',
+    distance_m: 18000,
+    zone_meters: { E: 6000, D: 12000 },
+    date: '2026-12-18',
+  });
+  expect(logged.entry).toMatchObject({
+    zone_meters: { E: 6000, D: 12000 },
+    equiv_m: 22200,
+  });
+  await page.goto(`/entries/${logged.entry.id}`);
+  await expect(page.getByText('E 6k · D 12k', { exact: true })).toBeVisible();
+
+  await page.goto(`/log?edit=${logged.entry.id}`);
+  const dMeters = page.getByRole('textbox', { name: 'D Meters', exact: true });
+  await expect(dMeters).toHaveValue('12000');
+  await dMeters.fill('10000');
+  await expect(page.getByText('19,500 E-meters', { exact: false }).first()).toBeVisible();
+  const saved = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/api/entries/${logged.entry.id}` &&
+      response.request().method() === 'PATCH',
+  );
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const response = await saved;
+  expect(response.status()).toBe(200);
+  const updated = await response.json();
+  expect(response.request().postDataJSON()).toMatchObject({
+    distance_m: 16000,
+    zone_meters: { E: 6000, D: 10000 },
+  });
+  expect(updated).toMatchObject({
+    zone_meters: { E: 6000, D: 10000 },
+    equiv_m: 19500,
+  });
+  await page.goto(`/entries/${logged.entry.id}`);
+  await expect(page.getByText('E 6k · D 10k', { exact: true })).toBeVisible();
 });
 
 test('outside break mode Home keeps Today’s Plan and Plan has no Break Plan tab', async ({

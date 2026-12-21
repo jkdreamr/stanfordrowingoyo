@@ -1,9 +1,10 @@
-import type { Entry, Modality } from '../../../shared/types';
+import type { BreakActivity, Entry, Modality, Zone } from '../../../shared/types';
 import {
   BREAK_ACTIVITIES,
   BREAK_ACTIVITY_CONFIG,
   BREAK_MIN_SECONDS,
   breakMeters,
+  zonedBreakMeters,
 } from '../../../shared/breakTraining';
 import { IDEMPOTENCY_HEADER } from '../../../shared/headers';
 import { addDays, today, weekStart } from '../../../shared/dates';
@@ -31,6 +32,31 @@ function imageIds(value: unknown): string[] {
   if (new Set(ids).size !== ids.length) return v.invalid('Image IDs must be unique.');
   return ids;
 }
+const ZONED_BREAK_ACTIVITIES: BreakActivity[] = ['erg', 'erg_pieces', 'row', 'row_pieces'];
+function normalizeZoneMeters(value: unknown): Partial<Record<Zone, number>> | null {
+  if (value === undefined || value === null) return null;
+  const input = v.object(value, 'Zone meters');
+  const result: Partial<Record<Zone, number>> = {};
+  for (const [key, meters] of Object.entries(input)) {
+    const zone = v.enumeration(key, ZONES, 'Zone meter key');
+    const amount = v.int(meters, 'Zone meters', 0, 200000);
+    if (amount > 0) result[zone] = amount;
+  }
+  if (!Object.keys(result).length) v.invalid('At least one zone meter must be positive.');
+  return result;
+}
+function sameZoneMeters(
+  a: Partial<Record<Zone, number>> | null,
+  b: Partial<Record<Zone, number>> | null,
+) {
+  if (a === null || b === null) return a === b;
+  const aKeys = Object.keys(a).sort();
+  const bKeys = Object.keys(b).sort();
+  return (
+    aKeys.length === bKeys.length &&
+    aKeys.every((key, index) => key === bKeys[index] && a[key as Zone] === b[key as Zone])
+  );
+}
 function validate(ctx: Context, body: Record<string, unknown>, previous?: Entry): Entry {
   const merged: Record<string, unknown> = { ...previous, ...body };
   const date = v.date(merged.date);
@@ -40,7 +66,9 @@ function validate(ctx: Context, body: Record<string, unknown>, previous?: Entry)
     merged.activity === undefined
       ? null
       : v.nullable(merged.activity, (value) => v.enumeration(value, BREAK_ACTIVITIES, 'Activity'));
-  if (activity) return validateBreak(ctx, merged, previous, date, activity);
+  const zoneMeters = normalizeZoneMeters(merged.zone_meters);
+  if (activity) return validateBreak(ctx, merged, previous, date, activity, zoneMeters);
+  if (zoneMeters) v.invalid('Zone meters are only allowed for rowing break activities.');
   const modality = v.enumeration<Modality>(merged.modality, ['erg', 'bike', 'run'], 'Modality');
   const zone = v.enumeration(merged.zone, ZONES, 'Zone');
   const distance = v.int(merged.distance_m, 'Distance', 1, 200000);
@@ -76,6 +104,7 @@ function validate(ctx: Context, body: Record<string, unknown>, previous?: Entry)
     zone,
     distance_m: distance,
     activity: null,
+    zone_meters: null,
     duration_s: optional('duration_s', 1, 86400),
     avg_split_s: optional('avg_split_s', 60, 600, false),
     stroke_rate: optional('stroke_rate', 10, 60),
@@ -97,8 +126,11 @@ function validateBreak(
   previous: Entry | undefined,
   date: string,
   activity: NonNullable<Entry['activity']>,
+  zoneMeters: Partial<Record<Zone, number>> | null,
 ): Entry {
   const config = BREAK_ACTIVITY_CONFIG[activity];
+  if (zoneMeters && !ZONED_BREAK_ACTIVITIES.includes(activity))
+    v.invalid('Zone meters are only allowed for rowing break activities.');
   const timed = config.basis === 'minutes';
   const optional = (key: string, min: number, max: number, integer = true) =>
     merged[key] === undefined
@@ -109,18 +141,49 @@ function validateBreak(
       ? 0
       : v.int(merged.distance_m, 'Distance', 0, 200000)
     : v.int(merged.distance_m, 'Distance', 1, 200000);
+  if (zoneMeters && Object.values(zoneMeters).reduce((sum, meters) => sum + meters, 0) !== distance)
+    v.invalid('Distance must equal the zone meters.');
   const duration = timed
     ? v.int(merged.duration_s, 'Duration', BREAK_MIN_SECONDS, 86400)
     : optional('duration_s', 1, 86400);
-  const factors = getSettings(ctx.storage).break_factors;
+  const settings = getSettings(ctx.storage);
+  const factors = settings.break_factors;
   const amount = timed ? duration : distance;
-  // Like OYO, an edit that leaves the scored work alone keeps the factor it was logged with.
-  const factor =
-    previous &&
+  const preserveZonedSnapshot =
+    !!previous &&
     previous.activity === activity &&
-    (timed ? previous.duration_s : previous.distance_m) === amount
+    zoneMeters !== null &&
+    sameZoneMeters(previous.zone_meters, zoneMeters);
+  const preserveDistanceSnapshot =
+    !!previous &&
+    previous.activity === activity &&
+    zoneMeters === null &&
+    previous.zone_meters === null &&
+    (timed ? previous.duration_s : previous.distance_m) === amount;
+  const factor =
+    previous && (preserveZonedSnapshot || preserveDistanceSnapshot)
       ? previous.mode_factor
       : factors[activity];
+  const zoneFactor =
+    preserveZonedSnapshot && previous
+      ? previous.zone_factor
+      : zoneMeters
+        ? Object.entries(zoneMeters).reduce(
+            (sum, [zone, meters]) => sum + meters * settings.zone_factors[zone as Zone],
+            0,
+          ) / distance
+        : 1;
+  const equivalent =
+    preserveZonedSnapshot && previous
+      ? previous.equiv_m
+      : zoneMeters
+        ? zonedBreakMeters(
+            activity,
+            zoneMeters,
+            { ...factors, [activity]: factor },
+            settings.zone_factors,
+          )
+        : breakMeters(activity, distance, duration, { ...factors, [activity]: factor });
   return {
     id: previous?.id ?? crypto.randomUUID(),
     user_id: previous?.user_id ?? requireUser(ctx).id,
@@ -130,6 +193,7 @@ function validateBreak(
     zone: 'E',
     distance_m: distance,
     activity,
+    zone_meters: zoneMeters,
     duration_s: duration,
     avg_split_s: optional('avg_split_s', 60, 600, false),
     stroke_rate: optional('stroke_rate', 10, 60),
@@ -139,8 +203,8 @@ function validateBreak(
     preset_id: null,
     visibility: 'team',
     mode_factor: factor,
-    zone_factor: 1,
-    equiv_m: breakMeters(activity, distance, duration, { ...factors, [activity]: factor }),
+    zone_factor: zoneFactor,
+    equiv_m: equivalent,
     created_at: previous?.created_at ?? ctx.now.toISOString(),
     updated_at: ctx.now.toISOString(),
   };

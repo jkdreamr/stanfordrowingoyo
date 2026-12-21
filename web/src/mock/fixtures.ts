@@ -133,6 +133,7 @@ export function createFixtures(now = new Date()) {
       zone,
       distance_m: distance,
       activity: null,
+      zone_meters: null,
       mode_factor: MODE_FACTORS[modality],
       zone_factor: ZONE_FACTORS[zone],
       equiv_m: equivalentMeters(distance, modality, zone),

@@ -1,7 +1,17 @@
 import { MODE_FACTORS, ZONE_FACTORS } from '../../../shared/math';
 import { today } from '../../../shared/dates';
+import { BREAK_FACTORS, zonedBreakMeters } from '../../../shared/breakTraining';
+import {
+  BREAK_GROUPS,
+  breakPlanDay,
+  breakPlanTitle,
+  dayMeters,
+  isOffDay,
+} from '../../../shared/breakPlan';
 import { TEAM_PLAN_SEED_SLOTS, TEAM_PLAN_SEED_WEEK } from '../../../shared/teamPlan';
 import { GROUP_TARGETS, PRESETS, PLAN_SLOTS, PLAN_TOTALS, ROSTER } from '../../../shared/seed';
+import type { BreakActivity, Zone } from '../../../shared/types';
+import { getSetting } from './settings';
 import {
   TEAM_CODE_MIN_LENGTH,
   TEAM_CODE_MAX_LENGTH,
@@ -692,6 +702,75 @@ CREATE INDEX IF NOT EXISTS dive_answers_group ON dive_answers(date, prompt_index
         'INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',
         'schema_version',
         '22',
+      );
+    });
+  if (version < 23)
+    storage.transactionSync(() => {
+      const columns = sql.exec<{ name: string }>('PRAGMA table_info(entries)').toArray();
+      if (!columns.some((column) => column.name === 'zone_meters'))
+        sql.exec('ALTER TABLE entries ADD COLUMN zone_meters TEXT');
+      const zoneFactors = getSetting<Record<Zone, number>>(storage, 'zone_factors');
+      const entries = sql
+        .exec<{
+          id: string;
+          date: string;
+          title: string;
+          activity: 'erg' | 'row';
+          distance_m: number;
+          mode_factor: number;
+        }>(
+          "SELECT id,date,title,activity,distance_m,mode_factor FROM entries WHERE activity IN ('erg','row') AND zone_meters IS NULL",
+        )
+        .toArray();
+      for (const entry of entries) {
+        const match = BREAK_GROUPS.map((group) => ({
+          group,
+          day: breakPlanDay(group, entry.date),
+        })).find(
+          ({ group, day }) => day && !isOffDay(day) && entry.title === breakPlanTitle(group, day),
+        );
+        const day = match?.day;
+        if (!day) continue;
+        const plannedMeters = dayMeters(day);
+        const scaledZones = Object.fromEntries(
+          Object.entries(day.zones).map(([zone, meters]) => [
+            zone,
+            Math.round((meters * entry.distance_m) / plannedMeters),
+          ]),
+        ) as Partial<Record<Zone, number>>;
+        const largestZone = Object.entries(day.zones).reduce((largest, current) =>
+          current[1] > largest[1] ? current : largest,
+        )[0] as Zone;
+        const remainder =
+          entry.distance_m -
+          Object.values(scaledZones).reduce((sum, meters) => sum + (meters ?? 0), 0);
+        scaledZones[largestZone] = (scaledZones[largestZone] ?? 0) + remainder;
+        const zoneMeters = Object.fromEntries(
+          Object.entries(scaledZones).filter(([, meters]) => meters !== undefined && meters > 0),
+        ) as Partial<Record<Zone, number>>;
+        const zoneFactor =
+          Object.entries(zoneMeters).reduce(
+            (sum, [zone, meters]) => sum + meters * zoneFactors[zone as Zone],
+            0,
+          ) / entry.distance_m;
+        const equivMeters = zonedBreakMeters(
+          entry.activity as BreakActivity,
+          zoneMeters,
+          { ...BREAK_FACTORS, [entry.activity]: entry.mode_factor },
+          zoneFactors,
+        );
+        sql.exec(
+          'UPDATE entries SET zone_meters = ?,zone_factor = ?,equiv_m = ? WHERE id = ?',
+          JSON.stringify(zoneMeters),
+          zoneFactor,
+          equivMeters,
+          entry.id,
+        );
+      }
+      sql.exec(
+        'INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',
+        'schema_version',
+        '23',
       );
     });
 }

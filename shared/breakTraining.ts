@@ -1,4 +1,5 @@
-import type { BreakActivity, EntryModality, GroupKey } from './types';
+import { ZONE_FACTORS } from './math';
+import type { BreakActivity, EntryModality, GroupKey, Zone } from './types';
 
 export interface BreakActivityConfig {
   label: string;
@@ -100,4 +101,15 @@ export function breakMeters(
   const amount =
     BREAK_ACTIVITY_CONFIG[activity].basis === 'distance' ? distance_m : (duration_s ?? 0) / 60;
   return Math.round(amount * factors[activity]);
+}
+export function zonedBreakMeters(
+  activity: BreakActivity,
+  zoneMeters: Partial<Record<Zone, number>>,
+  factors: Record<BreakActivity, number> = BREAK_FACTORS,
+  zones: Record<Zone, number> = ZONE_FACTORS,
+): number {
+  let sum = 0;
+  for (const [zone, meters] of Object.entries(zoneMeters) as [Zone, number][])
+    sum += meters * zones[zone];
+  return Math.round(sum * factors[activity]);
 }

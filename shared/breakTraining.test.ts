@@ -4,6 +4,7 @@ import {
   BREAK_ACTIVITY_CONFIG,
   BREAK_FACTORS,
   breakMeters,
+  zonedBreakMeters,
 } from './breakTraining';
 
 describe('break training scoring', () => {
@@ -31,5 +32,17 @@ describe('break training scoring', () => {
       expect(BREAK_FACTORS[activity]).toBe(BREAK_ACTIVITY_CONFIG[activity].factor);
       expect(BREAK_ACTIVITY_CONFIG[activity].label).not.toBe('');
     }
+  });
+  it('scores zone meters with zone and activity factors', () => {
+    expect(zonedBreakMeters('erg', { E: 6000, D: 12000 })).toBe(22200);
+    expect(zonedBreakMeters('row_pieces', { E: 6000, D: 12000 })).toBe(24420);
+    expect(
+      zonedBreakMeters(
+        'erg',
+        { E: 10, D: 10 },
+        { ...BREAK_FACTORS, erg: 2 },
+        { R: 0.8, 'R/E': 0.9, E: 2, 'E/D': 1.15, D: 3, 'D/C': 1.6, C: 2.1, 'C/B': 3, B: 5, A: 9 },
+      ),
+    ).toBe(100);
   });
 });

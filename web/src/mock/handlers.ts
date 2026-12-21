@@ -5,8 +5,10 @@ import {
   BREAK_GROUP_TARGETS,
   BREAK_MIN_SECONDS,
   breakMeters,
+  zonedBreakMeters,
 } from '../../../shared/breakTraining';
 import type {
+  BreakActivity,
   BreakGroup,
   AccountDataExport,
   WeeklyRecap,
@@ -663,38 +665,113 @@ export function createMockApi({
       next_cursor: offset + 20 < items.length ? String(offset + 20) : null,
     };
   }
-  /** Mirrors the Worker: break training scores activity factors, OYO scores mode and zone. */
-  function scoreEntry(
-    entry: Pick<Entry, 'activity' | 'modality' | 'zone' | 'distance_m' | 'duration_s'>,
+  const zonedBreakActivities: BreakActivity[] = ['erg', 'erg_pieces', 'row', 'row_pieces'];
+  function normalizeZoneMeters(value: unknown): Partial<Record<Zone, number>> | null {
+    if (value === undefined || value === null) return null;
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      fail(400, 'Zone meters must be an object.');
+    const normalized: Partial<Record<Zone, number>> = {};
+    for (const [key, meters] of Object.entries(value)) {
+      if (!ZONES.includes(key as Zone)) fail(400, 'Zone meter key is invalid.');
+      if (typeof meters !== 'number' || !Number.isInteger(meters) || meters < 0 || meters > 200000)
+        fail(400, 'Zone meters must be whole numbers from 0 to 200,000.');
+      if (meters > 0) normalized[key as Zone] = meters;
+    }
+    if (!Object.keys(normalized).length) fail(400, 'At least one zone meter must be positive.');
+    return normalized;
+  }
+  function sameZoneMeters(
+    a: Partial<Record<Zone, number>> | null,
+    b: Partial<Record<Zone, number>> | null,
   ) {
-    if (entry.activity)
+    if (a === null || b === null) return a === b;
+    const aKeys = Object.keys(a).sort();
+    const bKeys = Object.keys(b).sort();
+    return (
+      aKeys.length === bKeys.length &&
+      aKeys.every((key, index) => key === bKeys[index] && a[key as Zone] === b[key as Zone])
+    );
+  }
+  /** Mirrors the Worker: plan rowing blends zone factors with the activity factor. */
+  function scoreEntry(
+    entry: Pick<
+      Entry,
+      'activity' | 'modality' | 'zone' | 'distance_m' | 'duration_s' | 'zone_meters'
+    >,
+    previous?: Entry,
+  ) {
+    if (entry.activity) {
+      const zoneMeters = entry.zone_meters;
+      const preserveZonedSnapshot =
+        zoneMeters !== null &&
+        previous?.activity === entry.activity &&
+        sameZoneMeters(previous.zone_meters, zoneMeters);
+      const preserveDistanceSnapshot =
+        zoneMeters === null &&
+        previous?.activity === entry.activity &&
+        previous.zone_meters === null &&
+        (BREAK_ACTIVITY_CONFIG[entry.activity].basis === 'minutes'
+          ? previous.duration_s === entry.duration_s
+          : previous.distance_m === entry.distance_m);
+      const modeFactor =
+        previous && (preserveZonedSnapshot || preserveDistanceSnapshot)
+          ? previous.mode_factor
+          : settings.break_factors[entry.activity];
       return {
         modality: BREAK_ACTIVITY_CONFIG[entry.activity].modality,
         zone: 'E' as Zone,
         preset_id: null,
-        mode_factor: settings.break_factors[entry.activity],
-        zone_factor: 1,
-        equiv_m: breakMeters(
-          entry.activity,
-          entry.distance_m,
-          entry.duration_s,
-          settings.break_factors,
-        ),
+        zone_meters: zoneMeters,
+        mode_factor: modeFactor,
+        zone_factor:
+          preserveZonedSnapshot && previous
+            ? previous.zone_factor
+            : zoneMeters
+              ? Object.entries(zoneMeters).reduce(
+                  (sum, [zone, meters]) => sum + meters * settings.zone_factors[zone as Zone],
+                  0,
+                ) / entry.distance_m
+              : 1,
+        equiv_m:
+          preserveZonedSnapshot && previous
+            ? previous.equiv_m
+            : zoneMeters
+              ? zonedBreakMeters(
+                  entry.activity,
+                  zoneMeters,
+                  { ...settings.break_factors, [entry.activity]: modeFactor },
+                  settings.zone_factors,
+                )
+              : breakMeters(entry.activity, entry.distance_m, entry.duration_s, {
+                  ...settings.break_factors,
+                  [entry.activity]: modeFactor,
+                }),
       };
+    }
     const modality = entry.modality as Modality;
+    const preserveSnapshot =
+      previous?.activity === null &&
+      previous.zone_meters === null &&
+      previous.distance_m === entry.distance_m &&
+      previous.modality === modality &&
+      previous.zone === entry.zone;
+    const modes = preserveSnapshot
+      ? { ...settings.mode_factors, [modality]: previous.mode_factor }
+      : settings.mode_factors;
+    const zones = preserveSnapshot
+      ? { ...settings.zone_factors, [entry.zone]: previous.zone_factor }
+      : settings.zone_factors;
     return {
-      mode_factor: settings.mode_factors[modality],
-      zone_factor: settings.zone_factors[entry.zone],
-      equiv_m: equivalentMeters(
-        entry.distance_m,
-        modality,
-        entry.zone,
-        settings.mode_factors,
-        settings.zone_factors,
-      ),
+      zone_meters: null,
+      mode_factor: modes[modality],
+      zone_factor: zones[entry.zone],
+      equiv_m:
+        preserveSnapshot && previous
+          ? previous.equiv_m
+          : equivalentMeters(entry.distance_m, modality, entry.zone, modes, zones),
     };
   }
-  function validateEntry(input: EntryInput) {
+  function validateEntry(input: EntryInput): Partial<Record<Zone, number>> | null {
     if (
       !dateValid(input.date) ||
       input.date < '2020-01-01' ||
@@ -703,6 +780,9 @@ export function createMockApi({
       fail(400, 'Date must be between 2020 and tomorrow');
     const activity = input.activity ?? null;
     if (activity && !BREAK_ACTIVITIES.includes(activity)) fail(400, 'Activity is invalid.');
+    const zoneMeters = normalizeZoneMeters(input.zone_meters);
+    if (zoneMeters && (!activity || !zonedBreakActivities.includes(activity)))
+      fail(400, 'Zone meters are only allowed for rowing break activities.');
     const timed = !!activity && BREAK_ACTIVITY_CONFIG[activity].basis === 'minutes';
     if (
       !activity &&
@@ -715,6 +795,11 @@ export function createMockApi({
       input.distance_m > 200000
     )
       fail(400, 'Distance must be 1–200,000 meters');
+    if (
+      zoneMeters &&
+      Object.values(zoneMeters).reduce((sum, meters) => sum + meters, 0) !== input.distance_m
+    )
+      fail(400, 'Distance must equal the zone meters.');
     if (
       timed &&
       (!Number.isInteger(input.duration_s) || (input.duration_s ?? 0) < BREAK_MIN_SECONDS)
@@ -757,6 +842,7 @@ export function createMockApi({
         ))
     )
       fail(400, 'Choose up to four of your uploaded images');
+    return zoneMeters;
   }
   function validateRoster(row: RosterInput) {
     text(row.name, 'Name', 80);
@@ -925,7 +1011,7 @@ export function createMockApi({
             fail(400, 'JSON object required');
         }
       }
-      if (path === '/api/health' && method === 'GET') return json({ ok: true, schema_version: 20 });
+      if (path === '/api/health' && method === 'GET') return json({ ok: true, schema_version: 23 });
       if (path === '/api/auth/logout' && method === 'POST') {
         setSession(null);
         return empty();
@@ -1439,8 +1525,10 @@ export function createMockApi({
           'date',
           'week_start',
           'modality',
+          'activity',
           'zone',
           'distance_m',
+          'zone_meters',
           'duration_s',
           'avg_split_s',
           'stroke_rate',
@@ -1464,7 +1552,17 @@ export function createMockApi({
         return new Response(
           [
             columns.join(','),
-            ...rows.map((row) => columns.map((column) => quoteCsv(row[column])).join(',')),
+            ...rows.map((row) =>
+              columns
+                .map((column) =>
+                  quoteCsv(
+                    column === 'zone_meters' && row.zone_meters
+                      ? JSON.stringify(row.zone_meters)
+                      : row[column],
+                  ),
+                )
+                .join(','),
+            ),
             '',
           ].join('\r\n'),
           { headers: { 'Content-Type': 'text/csv', 'Cache-Control': 'private, no-store' } },
@@ -1995,7 +2093,7 @@ export function createMockApi({
         }
         if (method === 'POST') {
           const input = body as unknown as EntryInput;
-          validateEntry(input);
+          const zoneMeters = validateEntry(input);
           const key = request.headers.get('Idempotency-Key');
           if (key !== null && !/^[A-Za-z0-9_-]{8,128}$/.test(key))
             fail(400, 'Invalid Idempotency-Key');
@@ -2023,6 +2121,7 @@ export function createMockApi({
             ...scoreEntry({
               ...input,
               activity: input.activity ?? null,
+              zone_meters: zoneMeters,
               duration_s: input.duration_s ?? null,
             }),
             created_at: stamp(),
@@ -2124,8 +2223,9 @@ export function createMockApi({
             return empty();
           }
           if (method === 'PATCH') {
+            const previous = { ...entry };
             const input = { ...entry, ...body } as EntryInput;
-            validateEntry(input);
+            const zoneMeters = validateEntry(input);
             const tags =
               body.tagged_user_ids === undefined
                 ? undefined
@@ -2136,6 +2236,7 @@ export function createMockApi({
               'zone',
               'distance_m',
               'activity',
+              'zone_meters',
               'duration_s',
               'avg_split_s',
               'stroke_rate',
@@ -2145,10 +2246,11 @@ export function createMockApi({
               'preset_id',
             ];
             for (const key of allowed) if (key in body) Object.assign(entry, { [key]: body[key] });
+            entry.zone_meters = zoneMeters;
             Object.assign(entry, {
               visibility: 'team',
               week_start: weekStart(entry.date),
-              ...scoreEntry(entry),
+              ...scoreEntry(entry, previous),
               updated_at: stamp(),
             });
             if (tags) setTags(entry, tags);
@@ -2821,7 +2923,7 @@ export function createMockApi({
           fail(400, 'Valid start and end dates required');
         return new Response(
           [
-            'date,week_start,name,email,group,modality,zone,distance_m,duration_s,avg_split_s,stroke_rate,avg_hr,mode_factor,zone_factor,equiv_m,visibility,title,notes,created_at',
+            'date,week_start,name,email,group,modality,activity,zone,distance_m,zone_meters,duration_s,avg_split_s,stroke_rate,avg_hr,mode_factor,zone_factor,equiv_m,visibility,title,notes,created_at',
             ...state.entries
               .filter((e) => e.date >= start && e.date <= end)
               .sort(
@@ -2838,8 +2940,10 @@ export function createMockApi({
                   userById(e.user_id).email,
                   userById(e.user_id).group_key,
                   e.modality,
+                  e.activity ?? '',
                   e.zone,
                   e.distance_m,
+                  e.zone_meters ? JSON.stringify(e.zone_meters) : '',
                   e.duration_s ?? '',
                   e.avg_split_s ?? '',
                   e.stroke_rate ?? '',

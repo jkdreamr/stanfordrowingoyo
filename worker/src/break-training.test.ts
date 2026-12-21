@@ -334,4 +334,107 @@ describe('break training', () => {
     const leaderboard = await (await api('/leaderboard', rower)).text();
     expect(leaderboard).toContain('12000');
   });
+  it('scores and validates zoned rowing entries, preserves snapshots, and clears breakdowns', async () => {
+    const admin = await user('Admin', 'admin');
+    const rower = await user('Rower');
+    const settings = await (await api('/admin/settings', admin)).json<Settings>();
+    const response = await post(
+      rower,
+      breakWorkout('erg', { distance_m: 18000, zone_meters: { E: 6000, D: 12000 } }),
+    );
+    expect(response.status).toBe(201);
+    const entry = await response.json<EntryDetail>();
+    expect(entry).toMatchObject({
+      zone: 'E',
+      zone_meters: { E: 6000, D: 12000 },
+      distance_m: 18000,
+      mode_factor: 1,
+      zone_factor: 1.2333333333333334,
+      equiv_m: 22200,
+    });
+    expect(await (await api('/entries/' + entry.id, rower)).json()).toMatchObject({
+      zone_meters: { E: 6000, D: 12000 },
+      equiv_m: 22200,
+    });
+    for (const invalid of [
+      breakWorkout('run', {
+        distance_m: 18000,
+        zone_meters: { E: 6000, D: 12000 },
+      }),
+      breakWorkout('erg', { distance_m: 17999, zone_meters: { E: 6000, D: 12000 } }),
+      breakWorkout('erg', { distance_m: 18000, zone_meters: { E: 6000, T: 12000 } }),
+      breakWorkout('erg', { distance_m: 18000, zone_meters: { E: 0, D: 0 } }),
+    ])
+      expect((await post(rower, invalid)).status, JSON.stringify(invalid)).toBe(400);
+    const distanceOnly = await api('/entries/' + entry.id, rower, 'PATCH', {
+      distance_m: 17999,
+    });
+    expect(distanceOnly.status).toBe(400);
+    expect(await distanceOnly.json()).toMatchObject({
+      error: { message: 'Distance must equal the zone meters.' },
+    });
+    expect(
+      (
+        await api('/admin/settings', admin, 'PATCH', {
+          zone_factors: { ...settings.zone_factors, D: 1.5 },
+        })
+      ).status,
+    ).toBe(200);
+    const unchanged = await (
+      await api('/entries/' + entry.id, rower, 'PATCH', {
+        distance_m: 18000,
+        zone_meters: { E: 6000, D: 12000 },
+      })
+    ).json<EntryDetail>();
+    expect(unchanged).toMatchObject({
+      mode_factor: 1,
+      zone_factor: 1.2333333333333334,
+      equiv_m: 22200,
+    });
+    const changed = await (
+      await api('/entries/' + entry.id, rower, 'PATCH', {
+        distance_m: 16000,
+        zone_meters: { E: 6000, D: 10000 },
+      })
+    ).json<EntryDetail>();
+    expect(changed).toMatchObject({
+      zone_meters: { E: 6000, D: 10000 },
+      zone_factor: 1.3125,
+      equiv_m: 21000,
+    });
+    const cleared = await (
+      await api('/entries/' + entry.id, rower, 'PATCH', { zone_meters: null })
+    ).json<EntryDetail>();
+    expect(cleared).toMatchObject({
+      zone_meters: null,
+      distance_m: 16000,
+      zone_factor: 1,
+      equiv_m: 16000,
+    });
+  });
+  it('recalculates zoned entries with current factors and exports the breakdown column', async () => {
+    const admin = await user('Admin', 'admin');
+    const rower = await user('Rower');
+    const settings = await (await api('/admin/settings', admin)).json<Settings>();
+    const entry = await (
+      await post(
+        rower,
+        breakWorkout('erg', { distance_m: 18000, zone_meters: { E: 6000, D: 12000 } }),
+      )
+    ).json<EntryDetail>();
+    await api('/admin/settings', admin, 'PATCH', {
+      zone_factors: { ...settings.zone_factors, D: 1.5 },
+    });
+    expect(await (await api('/admin/recalculate', admin, 'POST')).json()).toEqual({ updated: 1 });
+    expect(await (await api('/entries/' + entry.id, rower)).json()).toMatchObject({
+      zone_meters: { E: 6000, D: 12000 },
+      mode_factor: 1,
+      zone_factor: 1.3333333333333333,
+      equiv_m: 24000,
+    });
+    const csv = await (await api('/admin/export?start=2026-03-01&end=2026-03-10', admin)).text();
+    const [header] = csv.trim().split('\r\n');
+    expect(header.split(',')).toContain('zone_meters');
+    expect(csv).toContain('12000');
+  });
 });

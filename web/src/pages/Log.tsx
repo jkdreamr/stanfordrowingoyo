@@ -15,7 +15,7 @@ import {
   useBreakGroup,
 } from '../lib/queries';
 import { BREAK_ACTIVITIES, BREAK_ACTIVITY_CONFIG } from '../../../shared/breakTraining';
-import type { BreakActivity, BreakGroup } from '../../../shared/types';
+import type { BreakActivity, BreakGroup, Zone } from '../../../shared/types';
 import { BREAK_PLAN, breakPlanDay } from '../../../shared/breakPlan';
 import { plannedDraft } from '../lib/breakPlan';
 import { BreakZones } from '../components/plan/BreakPlanParts';
@@ -40,6 +40,7 @@ import {
   formatEMeters,
   formatFactor,
   formatKm,
+  formatNumber,
   formatShortDate,
   formatSplit,
   parseTimeInput,
@@ -84,6 +85,7 @@ import {
 import { FormErrors } from '../components/auth/FormErrors';
 import { logPrefill } from '../lib/myPlan';
 import { LoadState } from '../components/shell/LoadState';
+const ZONE_METER_ORDER = ['R', 'E', 'D', 'C', 'B', 'A'];
 export default function Log() {
   const [params] = useSearchParams();
   const edit = params.get('edit') ?? '';
@@ -171,7 +173,7 @@ function LogForm({
 }) {
   const base = logDraft(config.today, entry, preset, config.training_mode);
   // In break training a Home shortcut names the activity; a plan session maps onto its break
-  // counterpart and keeps its distance.
+  // counterpart and keeps its zone meters.
   const planned = plan && !entry && plannedDraft(base, plan.group, plan.date, config.today);
   const planDay = planned ? breakPlanDay(plan.group, plan.date) : undefined;
   const initial: LogDraft = planned
@@ -305,6 +307,14 @@ function LogForm({
     };
   }, [entry]);
   const values = logValues(draft, config, photos.photos);
+  const zoneFields = Object.keys(draft.zones ?? {}).sort((a, b) => {
+    const first = ZONE_METER_ORDER.indexOf(a);
+    const second = ZONE_METER_ORDER.indexOf(b);
+    return (
+      (first < 0 ? ZONE_METER_ORDER.length : first) -
+      (second < 0 ? ZONE_METER_ORDER.length : second)
+    );
+  }) as Zone[];
   const valid = Object.keys(values.errors).length === 0;
   function field<K extends keyof LogDraft>(key: K, value: LogDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -314,6 +324,17 @@ function LogForm({
     touched[key] || (key === 'split' && (touched.duration || touched.distance))
       ? values.errors[key]
       : undefined;
+  function zoneField(zone: Zone, value: string) {
+    setDraft((current) => {
+      const zones = { ...current.zones, [zone]: value };
+      const total = Object.values(zones).reduce((sum, raw) => {
+        const meters = Number(raw);
+        return Number.isInteger(meters) && meters > 0 ? sum + meters : sum;
+      }, 0);
+      return { ...current, zones, distance: String(total) };
+    });
+    setTouched((current) => ({ ...current, zones: true, [`zone_${zone}`]: true }));
+  }
   const activity = draft.activity;
   const timed = isTimedActivity(activity);
   const rowing = isRowing(draft);
@@ -442,7 +463,8 @@ function LogForm({
               <p className="mt-1 text-headline">{planDay.headline}</p>
               <BreakZones day={planDay} />
               <p className="mt-3 text-footnote text-muted">
-                The planned meters are filled in. Change them if you did more or less, then Save.
+                The planned meters for each zone are filled in. Change any that were different, then
+                Save.
               </p>
             </Card>
           )}
@@ -535,6 +557,39 @@ function LogForm({
               onBlur={() => setTouched((current) => ({ ...current, minutes: true }))}
               error={error('minutes')}
             />
+          ) : draft.zones !== null ? (
+            <section>
+              <h2 className="mb-3 text-subhead">Zone Meters</h2>
+              <div className="field-pair">
+                {zoneFields.map((zone) => (
+                  <NumberField
+                    key={zone}
+                    id={`zone-${zone}`}
+                    label={`${zone} Meters`}
+                    suffix="m"
+                    inputMode="numeric"
+                    value={draft.zones?.[zone] ?? ''}
+                    onChange={(event) => zoneField(zone, event.target.value)}
+                    onBlur={() =>
+                      setTouched((current) => ({
+                        ...current,
+                        zones: true,
+                        [`zone_${zone}`]: true,
+                      }))
+                    }
+                    error={error(`zone_${zone}`)}
+                  />
+                ))}
+              </div>
+              <p className="mt-2 text-footnote text-muted tabular-nums" aria-live="polite">
+                Total: {formatNumber(values.input.distance_m)} m
+              </p>
+              {error('zones') && (
+                <p role="alert" className="mt-2 text-footnote text-danger">
+                  {error('zones')}
+                </p>
+              )}
+            </section>
           ) : (
             <section>
               <div className="mb-3 flex items-center justify-between gap-4">
@@ -584,7 +639,10 @@ function LogForm({
           )}
           <Card>
             <p className="text-caption text-muted">Equivalent Distance</p>
-            {!values.errors.distance && !values.errors.minutes ? (
+            {!values.errors.distance &&
+            !values.errors.minutes &&
+            !values.errors.zones &&
+            !Object.keys(values.errors).some((key) => key.startsWith('zone_')) ? (
               <>
                 <p className="mt-2 text-title1 tabular-nums">
                   ={' '}
@@ -632,7 +690,11 @@ function LogForm({
               <>
                 <p className="mt-2 text-title1 text-muted">—</p>
                 <p className="mt-2 text-footnote text-muted">
-                  {timed ? 'Enter minutes' : 'Enter a distance'}
+                  {timed
+                    ? 'Enter minutes'
+                    : draft.zones !== null
+                      ? 'Enter meters in at least one zone'
+                      : 'Enter a distance'}
                 </p>
               </>
             )}

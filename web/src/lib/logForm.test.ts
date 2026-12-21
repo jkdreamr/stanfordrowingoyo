@@ -185,6 +185,34 @@ describe('break training log form', () => {
       preset_id: null,
     });
   });
+  it('restores and clears per-zone draft meters with activity changes', () => {
+    const restored = logDraft(
+      config.today,
+      {
+        activity: 'erg',
+        distance_m: 18000,
+        zone_meters: { E: 6000, D: 12000 },
+      } as never,
+      undefined,
+      'break',
+    );
+    expect(restored).toMatchObject({
+      zones: { E: '6000', D: '12000' },
+      distance: '18000',
+      unit: 'm',
+    });
+    const oldDraft: Partial<LogDraft> = { ...logDraft(config.today), activity: 'erg' };
+    delete oldDraft.zones;
+    expect(
+      currentDraft(oldDraft as never, logDraft(config.today), 'break', false).zones,
+    ).toBeNull();
+    expect(
+      withActivity(
+        { ...logDraft(config.today, undefined, undefined, 'break'), zones: { E: '6000' } },
+        'run',
+      ).zones,
+    ).toBeNull();
+  });
   it('scores timed activities on minutes and requires them', () => {
     const lift = { ...start(), activity: 'lift_plan' as const };
     expect(logValues(lift, config).errors.minutes).toBeTruthy();

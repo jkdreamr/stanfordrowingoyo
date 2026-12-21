@@ -386,7 +386,7 @@ it('migrates v19 idempotently and exports/deletes personal game data', async () 
       s.sql
         .exec<{ value_json: string }>("SELECT value_json FROM settings WHERE key='schema_version'")
         .one().value_json,
-    ).toBe('22');
+    ).toBe('23');
     s.sql.exec(
       'INSERT INTO game_progress VALUES (?,?,?,?,?)',
       'u0',

@@ -18,6 +18,7 @@ import { allMyPlans } from './myPlan';
 import { csvCell } from '../csv';
 import { closeReports } from './reports';
 import { toGameResult, type ResultRow } from './games';
+import { entryFromRow } from './entries';
 
 const OWN_ENTRIES = 'SELECT id FROM entries WHERE user_id = ?';
 const OWN_IMAGES = 'SELECT id FROM images WHERE owner_id = ?';
@@ -56,7 +57,8 @@ export function accountExport(
     .toArray()[0];
   const entries = sql
     .exec<Row<Entry>>('SELECT * FROM entries WHERE user_id = ? ORDER BY date,created_at,id', id)
-    .toArray();
+    .toArray()
+    .map(entryFromRow);
   const entryImages = sql
     .exec<Row<ImageMetadata> & { entry_id: string }>(
       'SELECT i.id,i.owner_id,i.mime,i.width,i.height,i.created_at,ei.entry_id FROM entry_images ei JOIN entries e ON e.id = ei.entry_id JOIN images i ON i.id = ei.image_id WHERE e.user_id = ? ORDER BY ei.entry_id,ei.position',
@@ -176,6 +178,7 @@ const workoutColumns = [
   'activity',
   'zone',
   'distance_m',
+  'zone_meters',
   'duration_s',
   'avg_split_s',
   'stroke_rate',

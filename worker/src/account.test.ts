@@ -321,7 +321,7 @@ describe('GET /api/me/export', () => {
     );
     const lines = (await response.text()).split('\r\n');
     expect(lines[0]).toBe(
-      'id,date,week_start,modality,activity,zone,distance_m,duration_s,avg_split_s,stroke_rate,avg_hr,mode_factor,zone_factor,equiv_m,title,notes,created_at,updated_at',
+      'id,date,week_start,modality,activity,zone,distance_m,zone_meters,duration_s,avg_split_s,stroke_rate,avg_hr,mode_factor,zone_factor,equiv_m,title,notes,created_at,updated_at',
     );
     expect(lines).toHaveLength(3);
     expect(lines[1]).toContain(',\'=SUM(A1),"line one\nline two",');
